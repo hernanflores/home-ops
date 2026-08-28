@@ -67,20 +67,20 @@ Classify the intended use, not the site in the abstract:
 |---|---|
 | Official API/feed explicitly supports the intended use | Eligible |
 | Public automation and retention are explicitly compatible | Eligible |
-| Private personal automation is genuinely unspecified and not prohibited | Opt-in only with explicit acknowledgement and strict limits |
-| Terms are absent or ambiguous for the requested scope | Do not enable; use assisted import or seek clarification |
+| Private personal automation is unspecified, ambiguous, or terms are absent, with no prohibition | Opt-in only with explicit acknowledgement and strict limits |
 | Automation, crawling, or required retention is prohibited | Unsupported |
 | Login, CAPTCHA, `403`, `429`, or anti-bot resistance is encountered | Stop; never route around it |
 
 For the opt-in personal-use classification, require all of the following:
 
 - The user explicitly confirms private personal use.
-- Terms do not prohibit automation for that scope.
+- Terms do not prohibit automation for that scope; ambiguity or absence is
+  recorded as risk, never described as permission.
 - Commercial use and republication are disabled.
 - Target paths are not disallowed for the honest HomeOps user agent.
 - The adapter excludes structured third-party contact data.
 - Configuration records an acknowledgement equivalent to
-  `automation_unspecified_acknowledged: true`.
+  `risk_acknowledged: true`, plus the reviewed `terms_status`.
 
 This classification is a project safety decision, not legal advice.
 

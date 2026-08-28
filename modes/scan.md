@@ -1,8 +1,9 @@
 # Mode: Scan
 
-This mode supports local JSON/CSV files, approved zero-key RSS/Atom and Houzez
-sources, and source-specific personal-use providers such as InfoCasas and PROP
-when their required acknowledgement and safeguards are configured.
+This mode supports local JSON/CSV files, approved or personal-use opt-in
+RSS/Atom and Houzez sources, and source-specific providers including InfoCasas,
+PROP, Vignolo, Portales del Uruguay, Casasweb, and BuscandoCasa when their
+required acknowledgements and safeguards are configured.
 
 ## Workflow
 
@@ -18,8 +19,9 @@ when their required acknowledgement and safeguards are configured.
 6. Report source health, cache usage, retries, and isolated failures.
 
 Do not scan a portal without a current source-specific terms and robots review.
-Use `modes/add-source.md` to onboard a new portal. Personal-use automation that
-is genuinely unspecified requires explicit acknowledgement and strict limits;
-an express prohibition remains unsupported. RSS requires
-`compliance.confirmed`. Mercado Libre explicitly prohibits crawling and is not
-a Playwright target.
+Use `modes/add-source.md` to onboard a new portal. Personal-use automation with
+unspecified, ambiguous, or absent terms requires an explicit classification,
+risk acknowledgement, and strict limits; an express prohibition or access
+resistance remains unsupported. RSS requires `compliance.confirmed`. Portales
+del Uruguay is the only current Playwright provider; Mercado Libre and Gallito
+public pages are never browser targets.

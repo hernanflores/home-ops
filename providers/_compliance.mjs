@@ -26,4 +26,20 @@ export function validateCompliance(source, now) {
   if (current - reviewed > maxAgeDays * 86_400_000) {
     throw new ProviderComplianceError(`${source.type} compliance review is older than ${maxAgeDays} days`);
   }
+
+  const termsStatus = compliance.terms_status;
+  const allowedStatuses = new Set(["compatible", "unspecified", "ambiguous", "absent", "prohibited"]);
+  if (termsStatus !== undefined && !allowedStatuses.has(termsStatus)) {
+    throw new ProviderComplianceError(`${source.type} compliance.terms_status is invalid`);
+  }
+  if (termsStatus === "prohibited") {
+    throw new ProviderComplianceError(`${source.type} cannot be enabled because the reviewed terms prohibit this use`);
+  }
+  if (["ambiguous", "absent"].includes(termsStatus)) {
+    if (compliance.mode !== "personal-use" || compliance.risk_acknowledged !== true) {
+      throw new ProviderComplianceError(
+        `${source.type} with ${termsStatus} terms requires personal-use mode and risk_acknowledged: true`
+      );
+    }
+  }
 }

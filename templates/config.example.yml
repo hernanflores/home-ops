@@ -1,3 +1,4 @@
+# Use uy-uruguay for country-wide sources so a missing city does not become Montevideo.
 region: uy-montevideo
 inventory: data/listings.jsonl
 reports_dir: reports
@@ -21,6 +22,7 @@ sources:
   #     confirmed: true
   #     terms_url: https://agency.example/terms
   #     reviewed_at: 2026-08-19
+  #     terms_status: compatible
   #   defaults:
   #     country_code: UY
   #     city: Montevideo
@@ -44,6 +46,7 @@ sources:
   #     confirmed: true
   #     terms_url: https://www.infocasas.com.uy/informacion#terminos-y-condiciones
   #     reviewed_at: 2026-08-20
+  #     terms_status: unspecified
   #     mode: personal-use
   #     automation_unspecified_acknowledged: true
 
@@ -59,6 +62,7 @@ sources:
   #     confirmed: true
   #     terms_url: https://agency.example/terms
   #     reviewed_at: 2026-08-19
+  #     terms_status: compatible
   #   defaults:
   #     country_code: UY
   #     city: Montevideo
@@ -82,6 +86,115 @@ sources:
   #     confirmed: true
   #     terms_url: https://prop.com.uy/legal/politica-de-privacidad
   #     reviewed_at: 2026-08-20
+  #     terms_status: absent
   #     mode: personal-use
+  #     risk_acknowledged: true
   #     automation_unspecified_acknowledged: true
   #     terms_absent_acknowledged: true
+
+  # Casasweb documents a zero-key API, but its generic terms do not define
+  # private automation or retained listing history. Only the exact apartment
+  # and house rental queries are supported; raw API responses are not cached.
+  # Change tipo=a to tipo=c for the separately configured house source.
+  # - id: casasweb-apartments-rent-montevideo
+  #   type: casasweb
+  #   url: https://api.casasweb.com/propiedades?contrato=A&tipo=a&depto=1
+  #   provider: casasweb
+  #   max_listings: 10
+  #   min_interval_ms: 5000
+  #   max_retries: 1
+  #   defaults:
+  #     country_code: UY
+  #     city: Montevideo
+  #   compliance:
+  #     confirmed: true
+  #     terms_url: https://casasweb.com/condiciones.aspx
+  #     reviewed_at: 2026-08-28
+  #     terms_status: ambiguous
+  #     mode: personal-use
+  #     risk_acknowledged: true
+
+  # BuscandoCasa publishes two SSR "Últimos 40 ingresos" rental pages but no
+  # terms or robots file. Only leaf card facts are retained; detail and contact
+  # pages are never opened. Change promo=1 to promo=2 for the house source.
+  # - id: buscando-casa-apartments-rent
+  #   type: buscando-casa
+  #   url: https://www.buscandocasa.com/bc/0_promocion.asp?promo=1
+  #   provider: buscando-casa
+  #   max_listings: 10
+  #   min_interval_ms: 5000
+  #   max_retries: 1
+  #   defaults:
+  #     country_code: UY
+  #   compliance:
+  #     confirmed: true
+  #     terms_url: https://www.buscandocasa.com/
+  #     reviewed_at: 2026-08-28
+  #     terms_status: absent
+  #     mode: personal-use
+  #     risk_acknowledged: true
+
+  # Vignolo publishes an RSS feed but no reuse terms. The source-specific
+  # provider drops agent records, author email and descriptions, and never
+  # caches the raw feed. It is disabled unless explicitly added and acknowledged.
+  # - id: vignolo-uruguay
+  #   type: vignolo
+  #   url: https://www.inmobiliariavignolo.com/portal/rss.php
+  #   provider: vignolo
+  #   max_listings: 10
+  #   min_interval_ms: 5000
+  #   max_retries: 1
+  #   defaults:
+  #     country_code: UY
+  #   compliance:
+  #     confirmed: true
+  #     terms_url: https://www.inmobiliariavignolo.com/
+  #     reviewed_at: 2026-08-27
+  #     terms_status: absent
+  #     mode: personal-use
+  #     risk_acknowledged: true
+
+  # Uruguay Houzez examples reviewed on 2026-08-27 include Antonio Mieres,
+  # Allegro, Exito Inmobiliario, Sierras del Este and Mape. Each must be a
+  # separate opt-in source. This example uses Mape's ambiguous placeholder terms.
+  # - id: mape-uruguay
+  #   type: houzez
+  #   url: https://mape.com.uy/wp-json/wp/v2/properties
+  #   provider: mape
+  #   per_page: 25
+  #   max_pages: 3
+  #   max_listings: 10
+  #   min_interval_ms: 5000
+  #   max_retries: 1
+  #   defaults:
+  #     country_code: UY
+  #   compliance:
+  #     confirmed: true
+  #     terms_url: https://mape.com.uy/terms-and-conditions/
+  #     reviewed_at: 2026-08-27
+  #     terms_status: ambiguous
+  #     mode: personal-use
+  #     risk_acknowledged: true
+
+  # Portales del Uruguay requires optional Playwright support. Create the exact
+  # filtered URL in its public UI. Only rendered result cards are retained;
+  # private, contact, analytics, media and third-party requests are blocked.
+  # - id: portales-uruguay-montevideo-rent
+  #   type: portales-uruguay
+  #   url: https://www.portalesdeluruguay.com.uy/es/s/propiedades/montevideo/casas-cabanas-complejos-apartamentos/alquiler-mensual
+  #   provider: portales-uruguay
+  #   max_listings: 10
+  #   max_pages: 1
+  #   min_interval_ms: 5000
+  #   max_retries: 0
+  #   defaults:
+  #     country_code: UY
+  #     admin_area: Montevideo
+  #     city: Montevideo
+  #   compliance:
+  #     confirmed: true
+  #     terms_url: https://www.portalesdeluruguay.com.uy/es/terminos_condiciones
+  #     reviewed_at: 2026-08-27
+  #     terms_status: ambiguous
+  #     mode: personal-use
+  #     risk_acknowledged: true

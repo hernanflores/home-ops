@@ -16,7 +16,8 @@ export default {
 };
 ```
 
-`context` supplies `now`, `resolvePath`, `fetchText`, and `fetchJson`. Network
+`context` supplies `now`, `resolvePath`, `fetchText`, `fetchJson`, and a lazy
+`renderPage` browser transport. Network
 providers must use the context transport so timeouts, HTTPS validation, cache,
 rate limiting, retries, secret redaction, and diagnostics remain consistent.
 
@@ -24,14 +25,16 @@ rate limiting, retries, secret redaction, and diagnostics remain consistent.
 
 - Core network providers must work without shared or project-owned credentials.
 - Review source terms before enabling a feed and record the review in config.
-- Unspecified personal-use automation requires an explicit source-specific
-  acknowledgement and conservative limits; it is never a generic opt-out.
+- Unspecified, ambiguous, or absent terms may be accepted only for private
+  personal use with `terms_status`, `risk_acknowledged: true`, conservative
+  limits, and source-specific review. This is not permission from the source.
 - Public accessibility is not permission to automate.
 - Never bypass login, CAPTCHA, rate limits, robots directives, or anti-bot controls.
 - Pin request hosts and reject redirects for source-specific providers.
 - Bound pagination and pace requests.
 - Export pure parsers for fixture-based tests.
-- Authenticated or ambiguous integrations start disabled and outside the core.
+- Every ambiguous or absent-terms integration starts disabled. Expressly
+  prohibited, authenticated, challenged, or access-denied sources remain unsupported.
 
 ## Implemented Providers
 
@@ -39,7 +42,8 @@ rate limiting, retries, secret redaction, and diagnostics remain consistent.
 - `local-csv`: user-provided CSV.
 - `rss`: zero-key RSS or Atom feeds explicitly approved by the user.
 - `houzez`: zero-key WordPress REST listings from Houzez-based agency sites,
-  enabled only after a source-specific compliance review.
+  enabled only after a source-specific compliance review. Opt-in sources are
+  capped at 25 listings, omit prose, and remove precise coordinates.
 - `infocasas`: opt-in personal-use SSR listing extraction from one declared CDE
   sitemap, with strict pacing and limits. Structured contact branches and
   free-form descriptions are omitted because descriptions can contain broker
@@ -49,9 +53,21 @@ rate limiting, retries, secret redaction, and diagnostics remain consistent.
   requested because the cards carry every field HomeOps keeps. The site
   publishes no terms of use, so the adapter additionally requires
   `compliance.terms_absent_acknowledged: true`.
+- `vignolo`: opt-in personal-use extraction from Vignolo's public RSS feed.
+  Agent entries, author email, descriptions and raw feed caching are excluded.
+- `portales-uruguay`: opt-in personal-use Playwright rendering of one public,
+  filtered `/es/s/propiedades/...` search. It reads cards only, blocks private
+  and third-party routes, opens no detail page, retries zero times, and requires
+  the optional Playwright Chromium runtime.
+- `casasweb`: opt-in personal-use extraction from Casasweb's documented,
+  zero-key property API. Only two pinned Montevideo rental queries are accepted;
+  contact branches and raw JSON caching are excluded.
+- `buscando-casa`: opt-in personal-use extraction from the two public SSR
+  "Últimos 40 ingresos" rental pages. It retains leaf-card facts only, opens no
+  detail or contact page, and does not cache raw HTML.
 
-Files beginning with `_` implement the shared registry, contract, HTTP
-transport, runner, and error taxonomy and are never loaded as providers.
+Files beginning with `_` implement the shared registry, contract, HTTP/browser
+transports, runner, and error taxonomy and are never loaded as providers.
 
 Market observations use a separate canonical contract and are not listing
 provider output. Current listing asks are synchronized from canonical listings,

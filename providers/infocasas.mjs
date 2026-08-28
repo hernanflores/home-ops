@@ -181,17 +181,41 @@ export function parseInfoCasasListing(html, source, now, expectedUrl) {
   return raw;
 }
 
-export function parseInfoCasasSitemap(xml) {
+function legacyRedirectUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === HOST
+      && url.pathname === "//sitio/index.php"
+      && url.searchParams.get("mid") === "propiedades"
+      && url.searchParams.get("func") === "externalRedirect"
+      && /^\d+$/.test(url.searchParams.get("id") ?? "");
+  } catch {
+    return false;
+  }
+}
+
+export function parseInfoCasasSitemap(xml, warnings = []) {
   const validation = XMLValidator.validate(xml);
   if (validation !== true) throw new ProviderParseError(`InfoCasas sitemap is invalid XML at line ${validation.err.line}`);
   const document = new XMLParser({ removeNSPrefix: true, trimValues: true }).parse(xml);
   const urls = document?.urlset?.url;
   if (!urls) throw new ProviderParseError("InfoCasas response is not a listing sitemap");
-  const entries = (Array.isArray(urls) ? urls : [urls]).map((item, index) => ({
-    url: infoCasasUrl(item.loc, "listing").href,
-    lastmod: item.lastmod ?? null,
-    index
-  }));
+  let skippedLegacyRedirects = 0;
+  const entries = (Array.isArray(urls) ? urls : [urls]).flatMap((item, index) => {
+    if (legacyRedirectUrl(item.loc)) {
+      skippedLegacyRedirects += 1;
+      return [];
+    }
+    return [{
+      url: infoCasasUrl(item.loc, "listing").href,
+      lastmod: item.lastmod ?? null,
+      index
+    }];
+  });
+  if (skippedLegacyRedirects > 0) {
+    warnings.push(`Skipped ${skippedLegacyRedirects} legacy redirect URL from the InfoCasas sitemap`);
+  }
+  if (entries.length === 0) throw new ProviderParseError("InfoCasas sitemap contains no usable listing URLs");
   return entries.sort((left, right) => {
     const byDate = String(right.lastmod ?? "").localeCompare(String(left.lastmod ?? ""));
     return byDate || left.index - right.index;
@@ -220,10 +244,10 @@ export default {
     if (Number(source.max_retries ?? 1) > 1) throw new ProviderConfigError("infocasas max_retries cannot exceed 1");
 
     const sitemapUrl = infoCasasUrl(source.url, "sitemap").href;
-    const sitemap = await context.fetchText(sitemapUrl, { accept: "application/xml, text/xml" });
-    const entries = parseInfoCasasSitemap(sitemap).slice(0, maxListings);
-    const listings = [];
     const warnings = [];
+    const sitemap = await context.fetchText(sitemapUrl, { accept: "application/xml, text/xml" });
+    const entries = parseInfoCasasSitemap(sitemap, warnings).slice(0, maxListings);
+    const listings = [];
     let firstFailure = null;
     // The sitemap advertises URLs that individually rot: a renamed listing keeps its
     // id but changes slug, and a withdrawn one stops resolving. Isolate each entry so

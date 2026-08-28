@@ -51,13 +51,14 @@ export function renderReport({ now, region, touched, duplicateGroups, diagnostic
 
   const healthText = diagnostics.length === 0
     ? "_No source diagnostics._\n"
-    : `| Source | Provider | Status | Listings | Skipped | Requests | Cache hits | Retries | Error |\n|---|---|---|---:|---:|---:|---:|---:|---|\n${diagnostics.map((diagnostic) => `| ${[
+    : `| Source | Provider | Status | Listings | Skipped | Requests | Browser navigations | Cache hits | Retries | Error |\n|---|---|---|---:|---:|---:|---:|---:|---:|---|\n${diagnostics.map((diagnostic) => `| ${[
       diagnostic.id,
       diagnostic.provider,
       diagnostic.status,
       diagnostic.count,
       diagnostic.skipped ?? 0,
       diagnostic.requests,
+      diagnostic.browser_requests ?? 0,
       diagnostic.cache_hits,
       diagnostic.retries,
       diagnostic.error ? `${diagnostic.error.code}: ${diagnostic.error.message}` : ""

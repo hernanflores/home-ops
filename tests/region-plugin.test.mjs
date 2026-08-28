@@ -10,11 +10,16 @@ import { validateRegion } from "../scripts/lib/region.mjs";
 const ROOT = resolve(".");
 
 test("all LATAM reference regions pass the shared regional schema", async () => {
-  const regions = ["uy-montevideo", "ar-buenos-aires", "br-sao-paulo", "cl-santiago", "mx-cdmx", "co-bogota"];
+  const regions = ["uy-montevideo", "uy-uruguay", "ar-buenos-aires", "br-sao-paulo", "cl-santiago", "mx-cdmx", "co-bogota"];
   for (const id of regions) {
     const region = YAML.parse(await readFile(resolve(`regions/${id}.yml`), "utf8"));
     assert.equal((await validateRegion(region, ROOT)).id, id);
   }
+});
+
+test("country-wide regions preserve an unknown city instead of inventing a capital", async () => {
+  const region = YAML.parse(await readFile(resolve("regions/uy-uruguay.yml"), "utf8"));
+  assert.equal((await validateRegion(region, ROOT)).city, null);
 });
 
 test("regional validation rejects currency drift and unsafe alias keys", async () => {

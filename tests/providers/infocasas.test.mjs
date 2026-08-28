@@ -114,6 +114,16 @@ test("InfoCasas sitemap prioritizes recently changed listings", () => {
   ]);
 });
 
+test("InfoCasas skips advertised legacy redirects without weakening host restrictions", () => {
+  const warnings = [];
+  const sitemap = SITEMAP.replace(
+    "</urlset>",
+    "<url><loc>https://www.infocasas.com.uy//sitio/index.php?mid=propiedades&amp;func=externalRedirect&amp;id=187893808</loc></url></urlset>"
+  );
+  assert.equal(parseInfoCasasSitemap(sitemap, warnings).length, 2);
+  assert.deepEqual(warnings, ["Skipped 1 legacy redirect URL from the InfoCasas sitemap"]);
+});
+
 test("InfoCasas fetch is serial, bounded, and disables raw HTML caching", async () => {
   const requests = [];
   const result = await infocasas.fetch({ ...SOURCE, max_listings: 1 }, {

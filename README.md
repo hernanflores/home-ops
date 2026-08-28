@@ -312,7 +312,7 @@ contact lenders or submit financing applications.
 
 ## Network Sources
 
-Milestone 2 adds a shared provider runtime and four zero-key network adapters:
+The shared runtime includes these zero-key network adapters:
 
 - `rss`: RSS or Atom property feeds.
 - `houzez`: public WordPress REST property endpoints from Houzez-based sites.
@@ -320,15 +320,32 @@ Milestone 2 adds a shared provider runtime and four zero-key network adapters:
   InfoCasas listing sitemap.
 - `prop`: bounded, opt-in personal-use extraction from one declared PROP
   category page, using card data only.
+- `vignolo`: sanitized, uncached extraction from Vignolo's public RSS feed.
+- `portales-uruguay`: bounded Playwright rendering of one public filtered
+  search, using result cards only.
+- `casasweb`: bounded use of Casasweb's documented zero-key API for Montevideo
+  apartment or house rentals.
+- `buscando-casa`: bounded SSR card extraction from BuscandoCasa's apartment or
+  house rental promotion pages, without opening details.
 
 Network sources are disabled until their source-specific terms have been
 reviewed and recorded. See `templates/config.example.yml` for configuration and
 [`docs/SOURCES.md`](docs/SOURCES.md) for policy and current source research.
+Ambiguous or absent terms require `terms_status`, private personal-use mode and
+`risk_acknowledged: true`; that opt-in records user risk acceptance, not source
+permission. Express prohibitions and access controls remain unsupported.
 
 The runtime uses HTTPS, DNS/private-address checks, host-pinned redirects,
 timeouts, response-size limits, private cache, per-host pacing and bounded
 retries. A failed source is reported without discarding valid sources. If every
 enabled source fails, the inventory is not modified.
+
+`portales-uruguay` uses the optional Playwright dependency and a local Chromium
+browser. Install the browser once before enabling that source:
+
+```bash
+npx playwright install chromium
+```
 
 ## Add A Portal
 
@@ -399,9 +416,10 @@ requests through the same workflows.
 ## Regional and Plugin Extensions
 
 Regional files under `regions/` are schema-validated public configuration. The
-reference set includes Montevideo, Buenos Aires, São Paulo, Santiago, CDMX, and
-Bogotá. Adding a region means adding a validated YAML file; core normalization
-does not contain city-specific branches.
+reference set includes Uruguay country-wide, Montevideo, Buenos Aires, São
+Paulo, Santiago, CDMX, and Bogotá. The country-wide Uruguay region deliberately
+keeps city unknown. Adding a region means adding a validated YAML file; core
+normalization does not contain city-specific branches.
 
 Run the compatibility and plugin contract checks with:
 
@@ -426,23 +444,25 @@ The offline suite covers profile and evaluation schema validation, deterministic
 hard filters, weighted scores, evidence coverage, evaluation reports, regional
 normalization, URL cleanup, freshness, cross-source duplicate detection,
 idempotent re-imports, price change history, provider isolation, RSS/Atom,
-Houzez, cache, rate limits, response bounds, request-level cache exclusion,
-InfoCasas SSR parsing, PROP card parsing and pagination, contact-data exclusion,
+  Houzez, Vignolo RSS sanitization, Portales del Uruguay rendered-card parsing,
+  Casasweb API mapping, BuscandoCasa legacy-encoding SSR card parsing,
+conditional browser transport, cache, rate limits, response bounds,
+request-level cache exclusion, InfoCasas SSR parsing, PROP card parsing and
+pagination, contact-data and precise-coordinate exclusion,
 secret redaction, SSRF defenses, immutable market evidence, comparable
 selection, quantiles, evidence separation, valuation reports, and canonical
 data immutability.
 
 ## Milestone Boundary
 
-This release supports local JSON/CSV, approved RSS/Atom and Houzez sources,
+This release supports local JSON/CSV, approved and personal-use opt-in RSS/Atom
+and Houzez sources,
 deterministic private-profile evaluation, event-backed tracking, deterministic
 comparable-based valuation, and educational financing scenarios, plus
-opt-in personal-use InfoCasas and PROP public-page providers. InfoCasas automation is
-not expressly authorized or prohibited for that private local scope, so its
-adapter enforces acknowledgement, pacing, bounds, no raw-page cache, and no
-structured contact data or free-form descriptions. Playwright is not used
-because the server-rendered HTML is sufficient. PROP publishes no terms of use
-at all, so its adapter is disabled by default and requires a separate
-`terms_absent_acknowledged` setting recording that the reuse scope is
-undetermined rather than merely unspecified. HomeOps never bypasses login,
-CAPTCHA, rate limits, robots directives or source terms.
+  opt-in personal-use InfoCasas, PROP, Vignolo, Portales del Uruguay, Casasweb,
+  and BuscandoCasa providers. InfoCasas and BuscandoCasa use server-rendered
+  HTML, Casasweb uses its documented API, and Portales del Uruguay uses
+  Playwright because its public cards render client-side. Ambiguous and absent
+terms remain undetermined rather than permitted, require explicit risk
+acknowledgement, and never override login, CAPTCHA, rate limits, robots
+directives, source prohibitions, or anti-bot controls.

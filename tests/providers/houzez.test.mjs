@@ -38,7 +38,7 @@ const ITEM = {
   }
 };
 
-test("Houzez maps public WordPress property fields and drops unrelated analytics", () => {
+test("Houzez maps public WordPress property fields and drops prose and unrelated analytics", () => {
   const listing = parseHouzezItem(ITEM, SOURCE, "2026-08-19T12:00:00.000Z");
   assert.equal(listing.external_id, "3091");
   assert.equal(listing.operation, "sale");
@@ -46,9 +46,39 @@ test("Houzez maps public WordPress property fields and drops unrelated analytics
   assert.equal(listing.neighborhood, "pocitos nuevo");
   assert.equal(listing.price, "138000");
   assert.equal(listing.currency, "USD");
-  assert.equal(listing.description, "Dos dormitorios y patio.");
+  assert.equal(listing.description, null);
   assert.equal(listing._provider_payload.property_meta.houzez_total_property_views, undefined);
   assert.deepEqual(listing._home_ops_inferred_fields.sort(), ["property.location.city", "property.location.country_code"]);
+});
+
+test("Houzez excludes contact-bearing WordPress prose", () => {
+  const listing = parseHouzezItem({
+    ...ITEM,
+    content: { rendered: "<p>Llame al 099 123 456 o escriba a agente@example.test</p>" }
+  }, SOURCE, "2026-08-19T12:00:00.000Z");
+  assert.doesNotMatch(JSON.stringify(listing), /099 123 456|agente@example\.test/);
+});
+
+test("Houzez excludes precise coordinates disguised as an address", () => {
+  const listing = parseHouzezItem({
+    ...ITEM,
+    property_meta: {
+      ...ITEM.property_meta,
+      fave_property_map_address: ["-34.902852, -56.140564"]
+    }
+  }, SOURCE, "2026-08-19T12:00:00.000Z");
+  assert.equal(listing.address, null);
+  assert.equal(listing._provider_payload.property_meta.fave_property_map_address, null);
+  assert.doesNotMatch(JSON.stringify(listing), /-34\.902852|-56\.140564/);
+});
+
+test("Houzez keeps non-positive areas unknown", () => {
+  const listing = parseHouzezItem({
+    ...ITEM,
+    property_meta: { ...ITEM.property_meta, fave_property_size: ["0"] }
+  }, SOURCE, "2026-08-19T12:00:00.000Z");
+  assert.equal(listing.area_total_m2, null);
+  assert.equal(listing._provider_payload.property_meta.fave_property_size, null);
 });
 
 test("Houzez paginates sequentially and stops on a short page", async () => {
@@ -116,4 +146,56 @@ test("Houzez marks regional fallback currency as inferred when source currency i
   }, { ...SOURCE, defaults: { ...SOURCE.defaults, currency: "USD" } }, "2026-08-19T12:00:00.000Z");
   assert.equal(listing.currency, "USD");
   assert.ok(listing._home_ops_inferred_fields.includes("property.pricing.currency"));
+});
+
+test("Houzez applies conservative limits to ambiguous and absent opt-in sources", async () => {
+  const optIn = {
+    ...SOURCE,
+    per_page: 25,
+    max_pages: 3,
+    min_interval_ms: 5_000,
+    max_retries: 1,
+    max_listings: 2,
+    compliance: {
+      ...SOURCE.compliance,
+      terms_status: "absent",
+      mode: "personal-use",
+      risk_acknowledged: true
+    }
+  };
+  const context = { now: "2026-08-19T12:00:00.000Z", fetchJson: async () => [] };
+  await assert.doesNotReject(houzez.fetch(optIn, context));
+  await assert.rejects(houzez.fetch({ ...optIn, per_page: 26 }, context), /at most 25 listings/);
+  await assert.rejects(houzez.fetch({ ...optIn, max_pages: 4 }, context), /3 pages/);
+  await assert.rejects(houzez.fetch({ ...optIn, min_interval_ms: 1_000 }, context), /at least 5000/);
+  await assert.rejects(houzez.fetch({ ...optIn, max_retries: 2 }, context), /at most one retry/);
+  await assert.rejects(houzez.fetch({ ...optIn, max_listings: 26 }, context), /from 1 to 25/);
+});
+
+test("Houzez opt-in scans stop at the listing cap without walking the full endpoint", async () => {
+  const source = {
+    ...SOURCE,
+    per_page: 25,
+    max_pages: 3,
+    max_listings: 2,
+    min_interval_ms: 5_000,
+    max_retries: 1,
+    compliance: {
+      ...SOURCE.compliance,
+      terms_status: "absent",
+      mode: "personal-use",
+      risk_acknowledged: true
+    }
+  };
+  const urls = [];
+  const result = await houzez.fetch(source, {
+    now: "2026-08-27T20:00:00.000Z",
+    async fetchJson(url) {
+      urls.push(url);
+      return [ITEM, { ...ITEM, id: 3092, link: "https://agency.example.test/property/3092/" }];
+    }
+  });
+  assert.equal(result.listings.length, 2);
+  assert.equal(urls.length, 1);
+  assert.equal(new URL(urls[0]).searchParams.get("per_page"), "2");
 });

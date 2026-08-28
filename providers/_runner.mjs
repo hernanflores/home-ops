@@ -1,5 +1,6 @@
 import { resolveProvider } from "./_registry.mjs";
 import { createHttpContext } from "./_http.mjs";
+import { createBrowserTransport } from "./_browser.mjs";
 import { ProviderConfigError, errorDiagnostic } from "./_errors.mjs";
 
 function sourceId(source, index) {
@@ -17,6 +18,7 @@ export async function runProviders(sources, options) {
     const id = sourceId(source, index);
     const started = Date.now();
     let http = { stats: { requests: 0, cache_hits: 0, retries: 0 } };
+    let browser = { stats: { browser_requests: 0 }, close: async () => {} };
 
     if (ids.has(id)) throw new ProviderConfigError(`Duplicate source id: ${id}`);
     ids.add(id);
@@ -53,12 +55,19 @@ export async function runProviders(sources, options) {
         limiter: options.limiter,
         clock: options.clock
       });
-      const result = await provider.fetch(source, {
-        now: options.now,
-        resolvePath: options.resolvePath,
-        fetchText: http.fetchText,
-        fetchJson: http.fetchJson
-      });
+      browser = createBrowserTransport({ source, sleep: options.sleep });
+      let result;
+      try {
+        result = await provider.fetch(source, {
+          now: options.now,
+          resolvePath: options.resolvePath,
+          fetchText: http.fetchText,
+          fetchJson: http.fetchJson,
+          renderPage: browser.renderPage
+        });
+      } finally {
+        await browser.close();
+      }
       if (!result || !Array.isArray(result.listings)) {
         throw new ProviderConfigError(`${provider.id}: fetch() must return { listings: [] }`);
       }
@@ -71,6 +80,7 @@ export async function runProviders(sources, options) {
         count: result.listings.length,
         duration_ms: Date.now() - started,
         ...http.stats,
+        ...browser.stats,
         skipped: warnings.length,
         ...(warnings.length > 0 ? { warnings } : {})
       };
@@ -84,6 +94,7 @@ export async function runProviders(sources, options) {
         count: 0,
         duration_ms: Date.now() - started,
         ...http.stats,
+        ...browser.stats,
         error: errorDiagnostic(error)
       });
     }

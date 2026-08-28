@@ -17,6 +17,7 @@ import {
 const USER_AGENT = "home-ops/0.2 local-first-property-scanner";
 const MAX_REDIRECTS = 2;
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
+const RESPONSE_ENCODINGS = new Set(["utf-8", "windows-1252"]);
 const SECRET_QUERY = /^(?:access_token|api_?key|token|key|client_secret|signature|sig|x-amz-(?:credential|signature|security-token))$/i;
 
 function isPrivateAddress(value) {
@@ -95,7 +96,13 @@ export function parseRetryAfter(value, now = Date.now()) {
 
 function cacheKey(url, options) {
   const headers = Object.entries(options.headers ?? {}).sort(([left], [right]) => left.localeCompare(right));
-  return createHash("sha256").update(JSON.stringify([url, options.method ?? "GET", options.body ?? null, headers])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([
+    url,
+    options.method ?? "GET",
+    options.body ?? null,
+    headers,
+    options.encoding ?? "utf-8"
+  ])).digest("hex");
 }
 
 function cacheDirectoryName(sourceId) {
@@ -202,7 +209,7 @@ async function withFileLock(path, timeoutMs, sleep, operation) {
   }
 }
 
-async function readResponseBody(response, maxBytes) {
+async function readResponseBody(response, maxBytes, encoding = "utf-8") {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) {
     throw new ProviderParseError(`Response exceeds max_response_bytes (${maxBytes})`);
@@ -227,7 +234,7 @@ async function readResponseBody(response, maxBytes) {
     combined.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(combined);
+  return new TextDecoder(encoding).decode(combined);
 }
 
 function responseTtl(response, configuredTtlMs) {
@@ -267,6 +274,10 @@ export function createHttpContext(options) {
   async function fetchBody(value, requestOptions = {}) {
     const url = assertPublicHttpsUrl(value);
     const method = requestOptions.method ?? "GET";
+    const encoding = requestOptions.encoding ?? "utf-8";
+    if (!RESPONSE_ENCODINGS.has(encoding)) {
+      throw new ProviderConfigError(`Unsupported response encoding: ${encoding}`);
+    }
     const requestCacheEnabled = cacheEnabled && requestOptions.cache !== false;
     const requestedHeaders = { accept: requestOptions.accept ?? "*/*", ...requestOptions.headers };
     for (const key of Object.keys(requestedHeaders)) {
@@ -364,7 +375,7 @@ export function createHttpContext(options) {
               const responseBody = await readResponseBody(response, Math.min(maxResponseBytes, 64_000)).catch(() => "");
               throw responseError(response, response.headers.get("retry-after"), responseBody);
             } else {
-              const body = await readResponseBody(response, maxResponseBytes);
+              const body = await readResponseBody(response, maxResponseBytes, encoding);
               const responseTtlMs = responseTtl(response, ttlMs);
               if (requestCacheEnabled && method === "GET" && responseTtlMs !== null) {
                 await writeCache(cachePath, {

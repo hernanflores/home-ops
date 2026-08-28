@@ -298,6 +298,23 @@ grants without loading third-party code. Compatibility checks report Codex,
 Claude Code, and OpenCode support with no warnings. The 84-test offline suite
 passed; the default plugin check found zero enabled plugins.
 
+On 2026-08-27 source expansion added an explicit personal-use opt-in policy for
+ambiguous and absent terms without weakening prohibition or access-control stop
+conditions. A sanitized Vignolo RSS adapter, bounded absent/ambiguous Houzez
+mode, optional Playwright transport, Portales del Uruguay card adapter, and
+country-wide `uy-uruguay` region were implemented. Two isolated live scans
+across Vignolo, five Uruguay Houzez endpoints and Portales processed 14 records;
+the second kept all 14 unchanged. No contact prose, precise coordinates or false
+capital-city fallback was retained, and the 122-test offline suite passed.
+
+On 2026-08-28 source expansion added Casasweb's documented zero-key API and
+BuscandoCasa's public SSR rental cards as strict, uncached personal-use opt-in
+providers. A clean isolated acceptance created eight records across apartment
+and house rental sources; the second pass kept all eight unchanged. All four
+sources made one request with zero retries and zero cache hits, no raw response
+was retained, and artifact audits found no contact fields, email addresses, or
+phone-shaped values. The offline suite passed 141 tests.
+
 ## Cross-Cutting Backlog
 
 - [x] Select and add an explicit open-source license.
@@ -308,3 +325,5 @@ passed; the default plugin check found zero enabled plugins.
 - [ ] Add privacy checks preventing personal data from entering public fixtures.
 - [x] Keep `README.md`, `DATA_CONTRACT.md`, and this roadmap synchronized with
       shipped behavior.
+- [x] Add disabled personal-use opt-in handling for reviewed ambiguous or absent
+      source terms while preserving hard stops for prohibitions and resistance.

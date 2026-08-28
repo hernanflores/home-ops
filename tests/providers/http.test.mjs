@@ -158,6 +158,26 @@ test("HTTP transport supports disabling cache for a sensitive response", async (
   assert.equal(context.stats.cache_hits, 1);
 });
 
+test("HTTP transport decodes an explicitly allowed legacy encoding", async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), "home-ops-http-"));
+  const context = createHttpContext({
+    source: { cache: false, min_interval_ms: 0 },
+    sourceId: "legacy-encoding",
+    cacheDir,
+    now: "2026-08-28T12:00:00.000Z",
+    lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+    fetchImpl: async () => new Response(new Uint8Array([0x4d, 0x61, 0x6c, 0x76, 0xed, 0x6e]))
+  });
+  assert.equal(
+    await context.fetchText("https://feed.example.test/legacy", { encoding: "windows-1252" }),
+    "Malvín"
+  );
+  await assert.rejects(
+    context.fetchText("https://feed.example.test/legacy", { encoding: "iso-8859-1" }),
+    /Unsupported response encoding/
+  );
+});
+
 test("provider errors redact bearer tokens and secret query values", () => {
   assert.equal(
     sanitizeErrorMessage("Bearer abc.def failed at https://x.test?a=1&access_token=secret-value"),

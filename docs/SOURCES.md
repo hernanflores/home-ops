@@ -13,13 +13,20 @@ Public accessibility and `robots.txt` are evidence, not permission by themselves
 | Official zero-key API or feed with compatible terms | Core provider |
 | Public HTML with automation explicitly permitted | Source-specific HTTP provider |
 | JavaScript page with automation explicitly permitted | Source-specific Playwright provider |
-| Personal local use genuinely unspecified and not prohibited | Opt-in source-specific provider with strict limits |
-| Terms absent or ambiguous for the intended scope | Disabled candidate or assisted local import |
+| Personal local use unspecified, ambiguous, or terms absent, without prohibition | Opt-in source-specific provider with strict limits and risk acknowledgement |
 | Login, CAPTCHA, anti-bot challenge, or automation prohibition | Unsupported |
 
 Every configured network source records `compliance.confirmed`, `terms_url`,
 and `reviewed_at`. Reviews expire after 365 days by default. This is a safety
 gate, not legal advice or an automated legal determination.
+
+On 2026-08-27 the project adopted an explicit user-directed policy for private
+personal use: `ambiguous` and `absent` terms classifications may be enabled only
+per source with `compliance.mode: personal-use` and
+`compliance.risk_acknowledged: true`. `confirmed` means the review was
+performed; it does not mean the source granted permission. Express prohibition,
+login, CAPTCHA, disallowed robots paths, `403`, `429`, and anti-bot resistance
+remain stop conditions and cannot be overridden by opt-in.
 
 ## Mercado Libre Uruguay
 
@@ -65,6 +72,31 @@ is shipped as enabled configuration. A site must pass its own review first.
 
 The provider intentionally excludes Houzez analytics such as view counts from
 canonical source evidence.
+
+On 2026-08-27 five anonymous Uruguay endpoints were accepted as disabled
+personal-use opt-in examples under the absent/ambiguous policy. Their wildcard
+robots groups permit the WordPress endpoint and no challenge, `403`, or `429`
+was encountered:
+
+- Antonio Mieres: `https://antoniomieres.com.uy/wp-json/wp/v2/properties`;
+  1,149 records advertised, terms absent, Maldonado/coastal focus.
+- Allegro Propiedades: `https://allegropropiedades.com.uy/wp-json/wp/v2/properties`;
+  six records advertised, terms absent, Montevideo focus.
+- Éxito Inmobiliario: `https://exitoinmobiliario.com.uy/wp-json/wp/v2/properties`;
+  95 records advertised, placeholder privacy text, Colonia focus.
+- Sierras del Este: `https://sierrasdelestepropiedades.com.uy/wp-json/wp/v2/properties`;
+  57 records advertised, terms absent, eastern/rural focus.
+- Mape: `https://mape.com.uy/wp-json/wp/v2/properties`; 150 records advertised,
+  placeholder terms, Montevideo focus.
+
+For ambiguous/absent sources the adapter caps the complete scan at 25 records,
+three pages, five-second pacing and one retry. Free-form WordPress prose and
+precise coordinates disguised as map addresses are excluded.
+
+Two isolated CLI scans on 2026-08-27 limited each of the five endpoints to two
+records. The first created ten sanitized Houzez records and the second kept all
+ten unchanged, using cache where available. All endpoints remained anonymous
+and returned no challenge or rate limit.
 
 ## InfoCasas Uruguay
 
@@ -279,7 +311,8 @@ in the canonical inventory.
 
 ### Portales del Uruguay
 
-`www.portalesdeluruguay.com.uy`. Ambiguous terms; do not enable.
+`www.portalesdeluruguay.com.uy`. Opt-in personal-use Playwright provider
+implemented and accepted under the ambiguous-terms policy.
 
 - `robots.txt` (updated 30/jun/2026) is actively maintained. The wildcard
   `User-agent: *` group disallows only administrative and authenticated routes
@@ -304,9 +337,9 @@ in the canonical inventory.
   alojamientos y propiedades turísticas" and its sibling portals are coastal
   destinations. Montevideo residential coverage is secondary.
 
-Ambiguous terms for the requested scope means do not enable. This is the only
-candidate in the pass whose operator publishes terms that could be clarified on
-request, so it is the best target for seeking written permission.
+The terms remain ambiguous rather than permissive. Private personal use may be
+enabled only with the source-specific risk acknowledgement. Written permission
+would still be preferable.
 
 ### PROP
 
@@ -382,30 +415,103 @@ was one Montevideo apartment-rental category page limited to two listings.
 - The stored records contained no `tel:` link, agency email, or phone number.
 - Offline coverage grew to 44 tests, all passing without network access.
 
+### Casasweb
+
+`casasweb.com`. Opt-in personal-use API provider implemented, tested, and
+accepted under the ambiguous-terms policy.
+
+- The site links an official OpenAPI document at
+  `https://api.casasweb.com/openapi.json`; the two supported zero-key queries
+  select Montevideo apartment or house rentals with `contrato=A`, `tipo=a|c`,
+  and `depto=1`.
+- The generic conditions grant use of purchased products and say users may not
+  offer those products for redistribution or resale. They do not define API
+  automation, local listing retention, or this private search scope.
+- `robots.txt` blocks several named bots and lists administrative paths, but has
+  no HomeOps or wildcard user-agent group disallowing the API paths.
+- The adapter makes one uncached JSON request, accepts at most 25 records, waits
+  at least five seconds per host, and retries at most once. It whitelists
+  property facts and excludes contact, agency, media, description, and other
+  branches from the stored payload.
+
+### BuscandoCasa
+
+`www.buscandocasa.com`. Opt-in personal-use SSR provider implemented, tested,
+and accepted under the absent-terms policy.
+
+- `robots.txt` returns HTTP 404 and no terms of use were found. Absence is an
+  unresolved reuse risk, not permission.
+- The public homepage links exact "Últimos 40 ingresos" apartment and house
+  rental pages at `promo=1` and `promo=2`. Their initial Windows-1252 HTML
+  contains the listing cards, so no browser or internal API is needed.
+- The adapter requests only those two exact pages, reads leaf card paragraphs,
+  and accepts only root listing URLs under one `*.ver.uy` label. It never opens
+  details, forms, account pages, or contact controls.
+- Raw HTML caching is disabled. At most 25 card records are retained with
+  five-second pacing and one retry; contact-bearing titles are nulled and only a
+  strict property-fact payload is stored.
+
+### Casasweb And BuscandoCasa Acceptance Evidence
+
+On 2026-08-28 two clean isolated scans limited each of four sources to two
+records. The first created eight sanitized records and the second reported
+`0 new, 0 updated, 8 unchanged`. Every source made one request per run with zero
+retries and zero cache hits. The cache contained rate-limit state only; no raw
+JSON or HTML was retained. Inventory, reports, provider ledger, and cache were
+audited without finding contact fields, email addresses, or phone-shaped values.
+The offline suite passed 141 tests.
+
+The accepted private configuration uses the two exact Casasweb API queries and
+the two exact BuscandoCasa promotion pages, capped at ten records per source.
+Commercial use and republication remain outside the acknowledged scope, and any
+login, challenge, access denial, or rate limit remains a mandatory stop.
+
+References:
+
+- https://api.casasweb.com/openapi.json
+- https://api.casasweb.com/propiedades?contrato=A&tipo=a&depto=1
+- https://api.casasweb.com/propiedades?contrato=A&tipo=c&depto=1
+- https://casasweb.com/condiciones.aspx
+- https://casasweb.com/robots.txt
+- https://www.buscandocasa.com/
+- https://www.buscandocasa.com/bc/0_promocion.asp?promo=1
+- https://www.buscandocasa.com/bc/0_promocion.asp?promo=2
+
 ### Rejected Without Further Research
 
-- `casasweb.com`: `robots.txt` returned HTTP 200 declaring
-  `Sitemap: https://casasweb.com/sitemap.aspx`, but the homepage timed out after
-  30 seconds and the sitemap returned HTTP 500 "The wait operation timed out".
-  Too unstable to scan politely.
 - `uruguay.buscocasita.com`: `robots.txt` contains only named-bot `Disallow: /`
   groups, with no wildcard group and no sitemap. No terms page is published or
   linked.
 - `inmuebles.com.uy`: `robots.txt` returned HTTP 404. IIS-hosted. No terms page
   is published or linked.
-- `www.buscandocasa.com`: `robots.txt` returned HTTP 404. IIS-hosted. No terms
-  page is published or linked.
 
-The absence of `robots.txt` is not permission, and none of these four publishes
+The absence of `robots.txt` is not permission, and neither source publishes
 terms defining any reuse scope.
+
+### Portales del Uruguay Acceptance Evidence
+
+On 2026-08-27 the public filtered-search page rendered normally in an honest,
+headless Chromium session. HomeOps reads cards only from a declared
+`/es/s/propiedades/.../{venta|alquiler-mensual}` URL, blocks third-party media,
+analytics, private/auth and contact routes, and never requests detail pages.
+The naturally attempted anonymous `whoami` request is blocked by HomeOps; no
+login is performed. One navigation returned two sanitized records with stable
+canonical-path identifiers. The provider permits at most 25 records over two
+pages, waits five seconds and performs no retry.
+
+The combined acceptance run covered Vignolo, five Houzez agencies, and Portales
+del Uruguay in a temporary `uy-uruguay` inventory. The first pass created 14
+records and the second reported `0 new, 0 updated, 14 unchanged`. Every source
+reported success. An audit found no retained email, phone, description, precise
+coordinate, or false Montevideo fallback; the offline suite passed 122 tests.
 
 ### Conclusion
 
-No candidate met the standard bar for approval. PROP was implemented and
-accepted as an explicit user override of the absent-terms rule; see the PROP
-section above. The remaining candidates stay disabled. Broader coverage is also
-available by adding further declared InfoCasas CDE sitemaps under the existing
-accepted classification, which requires no new policy determination.
+PROP, Portales del Uruguay, Casasweb, and BuscandoCasa are implemented as
+explicit opt-in sources under the absent/ambiguous policy. Other candidates
+remain disabled unless separately reviewed and acknowledged. Broader coverage
+is also available by adding further declared InfoCasas CDE sitemaps under the
+existing accepted classification.
 
 References:
 
@@ -420,13 +526,17 @@ References:
 
 ## Other Uruguay Feed Research
 
-**Status:** No live listing feed approved.
+**Status:** Vignolo opt-in RSS provider implemented and accepted; no other live
+listing feed approved.
 
 Research performed on 2026-08-19 found:
 
 - Inmobiliaria Vignolo publishes a live RSS 2.0 listing feed and links it from
-  the official site, but no terms authorizing automated local indexing and
-  retained history were found. It remains an ambiguous disabled candidate.
+  the official site. No terms authorizing automated local indexing and retained
+  history were found, so it is absent-terms opt-in only. The feed mixes property
+  and agent entries and embeds email addresses; its source-specific provider
+  keeps only property entries, omits author and description branches, disables
+  raw XML caching, and caps scans at 25 records.
 - Inmobiliaria Tu Hogar publishes live sale, rent, and latest-listing RSS feeds,
   but its terms expressly prohibit robots, spiders, and other automated access
   for data collection without written consent. It is unsupported.
@@ -439,6 +549,11 @@ References:
 - https://inmobiliariatuhogar.com.uy/rss-feeds
 - https://inmobiliariatuhogar.com.uy/terms-conditions
 - https://www.api.nai.com.uy/
+
+On 2026-08-27 two isolated CLI scans limited Vignolo to two records. The first
+created two sanitized records and the second reported both unchanged. Each run
+made one uncached request; no email, phone, description, or false Montevideo
+city was retained.
 
 ## RSS and Atom
 
@@ -471,10 +586,10 @@ Reference:
 
 ## Playwright
 
-**Status:** No compliant source identified; not implemented in core.
+**Status:** Optional transport implemented for Portales del Uruguay only.
 
-Playwright remains an allowed future transport only for a source whose terms
-permit automation and whose public listing data cannot be obtained through a
-feed, API, SSR HTML, JSON-LD, or embedded application state. It will never be
-used to bypass authentication, CAPTCHA, rate limits, robots directives, or
-anti-bot controls.
+Playwright is used only where required public card data is absent from the
+initial response. Portales del Uruguay is the sole current browser provider;
+Casasweb and BuscandoCasa use direct API/SSR HTTP instead. It will never be used
+to bypass authentication, CAPTCHA, rate limits, robots directives, or anti-bot
+controls.
