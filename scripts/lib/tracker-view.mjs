@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { openQuestions, safeUrl, title } from "./tracker-text.mjs";
-import { CLIENT_SCRIPT, STYLES } from "./tracker-view-assets.mjs";
+import { CLIENT_SCRIPT, INTERACTIVE_CLIENT_SCRIPT, INTERACTIVE_STYLES, STYLES } from "./tracker-view-assets.mjs";
 
 const PRICE_FIELD = "property.pricing.price";
 
@@ -29,6 +29,13 @@ const AVAILABILITY = {
   removed: "removed by the seller"
 };
 
+const PET_POLICIES = {
+  allowed: "Pets allowed",
+  conditional: "Pets allowed with conditions",
+  not_allowed: "Pets not allowed",
+  unknown: "Pet policy unknown"
+};
+
 // Plain-language names for the deterministic field paths, keyed by the last segment so a
 // differently rooted profile still resolves. Anything unlisted falls back to the criterion label.
 const FIELD_NAMES = {
@@ -44,7 +51,8 @@ const FIELD_NAMES = {
   bathrooms: "Bathrooms",
   area_total_m2: "Size",
   area_covered_m2: "Covered size",
-  parking_spaces: "Parking"
+  parking_spaces: "Parking",
+  pet_policy: "Pet policy"
 };
 
 // Failed hard filters, keyed by the criterion's field path.
@@ -106,6 +114,10 @@ export function stateLabel(state) {
 
 export function availabilityLabel(availability) {
   return AVAILABILITY[availability] ?? availability;
+}
+
+export function petPolicyLabel(policy) {
+  return PET_POLICIES[policy] ?? PET_POLICIES.unknown;
 }
 
 function fieldName(field, label) {
@@ -204,7 +216,7 @@ function humaniseEvent(event) {
   if (event.type === "question_added") return { what: `Question raised: ${payload.text}`, when };
   if (event.type === "question_answered") return { what: `Question answered: ${payload.text}`, when };
   if (event.type === "visit_recorded") return { what: `Visit recorded for ${formatDate(payload.visited_at)}`, when };
-  if (event.type === "decision_recorded") return { what: `Decision: ${payload.decision}`, when };
+  if (event.type === "decision_recorded") return { what: `Decision: ${payload.decision}${payload.reason ? ` — ${payload.reason}` : ""}`, when };
   return { what: event.type, when };
 }
 
@@ -319,6 +331,8 @@ export function buildTrackerView({
       bathrooms: features.bathrooms,
       area: features.area_total_m2,
       parking: features.parking_spaces,
+      petPolicy: features.pet_policy ?? "unknown",
+      petPolicyLabel: petPolicyLabel(features.pet_policy),
       neighborhood: listing.property.location.neighborhood,
       address: listing.property.location.address,
       fit: fitLabel(evaluation.recommendation),
@@ -454,7 +468,8 @@ function factsLine(item) {
     item.bedrooms === null ? "bedrooms not listed" : item.bedrooms === 0 ? "studio" : `${item.bedrooms} bed`,
     item.bathrooms === null ? "bathrooms not listed" : `${item.bathrooms} bath`,
     item.area === null ? "size not listed" : `${formatNumber(item.area)} m²`,
-    item.parking === null ? "parking not listed" : item.parking > 0 ? "parking" : "no parking"
+    item.parking === null ? "parking not listed" : item.parking > 0 ? "parking" : "no parking",
+    item.petPolicyLabel
   ].join(" · ");
 }
 
@@ -478,7 +493,7 @@ function outLink(item, text) {
 }
 
 function card(item) {
-  return `<article class="card" data-id="${escapeHtml(item.id)}" data-nb="${escapeHtml(item.neighborhood ?? "Neighborhood not listed")}" data-state="${escapeHtml(item.state)}" data-fit-rank="${item.fitRank}" data-score="${item.score}" data-price="${item.price ?? ""}" data-area="${item.area ?? ""}" data-updated="${escapeHtml(item.updatedAt)}">
+  return `<article class="card" data-id="${escapeHtml(item.id)}" data-nb="${escapeHtml(item.neighborhood ?? "Neighborhood not listed")}" data-state="${escapeHtml(item.state)}" data-pet-policy="${escapeHtml(item.petPolicy)}" data-fit-rank="${item.fitRank}" data-score="${item.score}" data-price="${item.price ?? ""}" data-area="${item.area ?? ""}" data-updated="${escapeHtml(item.updatedAt)}">
   <div class="card-main">
     <a class="card-title" href="#place/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a>
     <div class="card-where">${escapeHtml(item.neighborhood ?? "Neighborhood not listed")}</div>
@@ -550,6 +565,16 @@ function listScreen(view) {
     <h3>Neighborhood</h3>
     ${railChips("nb", [{ value: "all", label: "All" }, ...view.neighborhoods.map((name) => ({ value: name, label: name }))])}
   </section>
+  <section>
+    <h3>Pet policy</h3>
+    ${railChips("pet", [
+      { value: "all", label: "Any policy" },
+      { value: "allowed", label: "Allowed" },
+      { value: "conditional", label: "Conditional" },
+      { value: "not_allowed", label: "Not allowed" },
+      { value: "unknown", label: "Unknown" }
+    ])}
+  </section>
 </aside>`;
 
   const bucketsHtml = view.buckets.map((bucket) => bucketBlock({
@@ -608,7 +633,22 @@ function ceilingLine(item, ceiling) {
   return `About ${formatNumber(-difference)} ${ceiling.currency} over your ceiling of ${ceilingText}.`;
 }
 
-function detail(item, ceiling) {
+function discardForm(item, options) {
+  if (options.mode !== "interactive" || item.state === "archived") return "";
+  return `<div class="block">
+        <h3>Discard this place</h3>
+        <form class="discard-form" data-listing-id="${escapeHtml(item.id)}">
+          <input type="hidden" name="csrf_token" value="${escapeHtml(options.csrfToken)}">
+          <input type="hidden" name="expected_updated_at" value="${escapeHtml(item.updatedAt)}">
+          <label>Optional reason<textarea name="reason"></textarea></label>
+          <button type="submit">Discard and archive</button>
+          <p class="form-note">This records a discard decision and permanently archives the tracker entry.</p>
+          <p class="form-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>`;
+}
+
+function detail(item, ceiling, options) {
   const outcomeText = { pass: "yes", fail: "no", unknown: "not mentioned" };
   return `<article class="detail" data-id="${escapeHtml(item.id)}" hidden>
   <a class="back" href="#list">← back to all places</a>
@@ -676,16 +716,19 @@ function detail(item, ceiling) {
         <p class="card-facts">${item.url ? outLink(item, `original listing on ${item.source}`) : `Saved from ${escapeHtml(item.source)}; no link available.`}</p>
         ${item.reportHref ? `<p class="card-facts"><a class="out" href="${escapeHtml(item.reportHref)}">full evaluation report</a></p>` : ""}
       </div>
-      <p class="readonly-note">This is a reading copy. Nothing on this page can change the tracker.</p>
+      ${discardForm(item, options)}
+      <p class="readonly-note">${options.mode === "interactive"
+        ? "This live localhost view can archive a listing. Rebuild static reports separately with npm run tracker -- report --html."
+        : "This is a reading copy. Nothing on this page can change the tracker."}</p>
     </div>
   </div>
 </article>`;
 }
 
-function detailScreen(view) {
+function detailScreen(view, options) {
   return `<section class="screen" id="screen-detail">
   <div class="wrap">
-${view.listings.map((item) => detail(item, view.meta.ceiling)).join("\n")}
+${view.listings.map((item) => detail(item, view.meta.ceiling, options)).join("\n")}
   </div>
 </section>`;
 }
@@ -734,7 +777,16 @@ function budgetScreen(view) {
 </section>`;
 }
 
-export function renderTrackerView(view) {
+export function renderTrackerView(view, options = {}) {
+  const mode = options.mode ?? "static";
+  if (!["static", "interactive"].includes(mode)) throw new Error(`Unknown tracker view mode: ${mode}`);
+  if (mode === "interactive" && !options.csrfToken) throw new Error("Interactive tracker view requires a CSRF token");
+  if (mode === "interactive" && !options.nonce) throw new Error("Interactive tracker view requires a CSP nonce");
+  const renderOptions = { mode, csrfToken: options.csrfToken ?? null };
+  const model = options.initialListingId
+    ? { ...view, meta: { ...view.meta, initialListingId: options.initialListingId } }
+    : view;
+  const nonce = mode === "interactive" ? ` nonce="${escapeHtml(options.nonce)}"` : "";
   const counts = view.meta.counts;
   return `<!doctype html>
 <html lang="en">
@@ -742,16 +794,20 @@ export function renderTrackerView(view) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>HomeOps tracker — reading copy</title>
-<style>${STYLES}</style>
+<title>HomeOps tracker — ${mode === "interactive" ? "live localhost view" : "reading copy"}</title>
+<style${nonce}>${STYLES}${mode === "interactive" ? INTERACTIVE_STYLES : ""}</style>
 </head>
 <body>
 <header class="page-head">
   <div class="wrap">
     <h1>Places we're looking at</h1>
     <div class="sub">${counts.active} still in play · ${counts.archived} ruled out · ${counts.tracked} tracked in total</div>
-    <div class="stamp">Snapshot generated ${escapeHtml(formatDate(view.meta.generatedAt))} (${escapeHtml(view.meta.generatedAt)}). Freshness is recalculated when this file is generated, so it ages silently — regenerate before trusting it.</div>
-    <div class="privacy">This file contains private search data. It is a derived, read-only copy: nothing on any page can change the tracker. Check before forwarding it.</div>
+    <div class="stamp">${mode === "interactive"
+      ? `Live view generated ${escapeHtml(formatDate(view.meta.generatedAt))} (${escapeHtml(view.meta.generatedAt)}). It reads canonical files on every request.`
+      : `Snapshot generated ${escapeHtml(formatDate(view.meta.generatedAt))} (${escapeHtml(view.meta.generatedAt)}). Freshness is recalculated when this file is generated, so it ages silently — regenerate before trusting it.`}</div>
+    <div class="privacy">${mode === "interactive"
+      ? "This loopback-only page contains private search data and can archive tracked listings. Static reports are separate snapshots and may be older."
+      : "This file contains private search data. It is a derived, read-only copy: nothing on any page can change the tracker. Check before forwarding it."}</div>
   </div>
 </header>
 <nav class="wrap">
@@ -762,11 +818,12 @@ export function renderTrackerView(view) {
 </nav>
 <main>
 ${listScreen(view)}
-${detailScreen(view)}
+${detailScreen(view, renderOptions)}
 ${budgetScreen(view)}
 </main>
-<script type="application/json" id="tracker-view">${escapeJson(view)}</script>
-<script>${CLIENT_SCRIPT}</script>
+<script${nonce} type="application/json" id="tracker-view">${escapeJson(model)}</script>
+<script${nonce}>${CLIENT_SCRIPT}</script>
+${mode === "interactive" ? `<script${nonce}>${INTERACTIVE_CLIENT_SCRIPT}</script>` : ""}
 </body>
 </html>
 `;

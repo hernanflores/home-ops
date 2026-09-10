@@ -90,15 +90,26 @@ ${list(evaluation.assumptions)}
 `;
 }
 
-export async function writeEvaluationReports(directory, evaluation) {
-  await mkdir(directory, { recursive: true });
+export function evaluationReportPaths(directory, evaluation) {
   const timestamp = evaluation.evaluated_at.replace(/[:.]/g, "-");
   const stem = `evaluation-${evaluation.listing.id}-${timestamp}`;
-  const jsonPath = join(directory, `${stem}.json`);
-  const markdownPath = join(directory, `${stem}.md`);
-  await Promise.all([
-    writeFile(jsonPath, `${JSON.stringify(evaluation, null, 2)}\n`, "utf8"),
-    writeFile(markdownPath, renderEvaluationReport(evaluation), "utf8")
-  ]);
+  return {
+    jsonPath: join(directory, `${stem}.json`),
+    markdownPath: join(directory, `${stem}.md`)
+  };
+}
+
+export async function writeEvaluationReports(directory, evaluation) {
+  await mkdir(directory, { recursive: true });
+  const { jsonPath, markdownPath } = evaluationReportPaths(directory, evaluation);
+  const completedArtifacts = [];
+  try {
+    await writeFile(jsonPath, `${JSON.stringify(evaluation, null, 2)}\n`, "utf8");
+    completedArtifacts.push(jsonPath);
+    await writeFile(markdownPath, renderEvaluationReport(evaluation), "utf8");
+  } catch (error) {
+    error.completedArtifacts = completedArtifacts;
+    throw error;
+  }
   return { jsonPath, markdownPath };
 }

@@ -17,9 +17,12 @@ export async function createSchemaValidator(schemaPath, label = "document") {
   };
 }
 
-export async function createListingValidator(schemaPath) {
+export async function createListingValidator(schemaPath, options = {}) {
   const validate = await createSchemaValidator(schemaPath, (listing) => `canonical listing ${listing.id ?? "unknown"}`);
   return (listing) => {
+    if (options.acceptedVersion === undefined && listing?.schema_version === 1) {
+      throw new Error("Canonical listing schema version 1 requires migration. Run `npm run migrate:listings -- up` before scanning or evaluating");
+    }
     validate(listing);
     if (!listing.source.url) return;
     const url = new URL(listing.source.url);

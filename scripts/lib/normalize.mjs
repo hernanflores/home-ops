@@ -21,7 +21,8 @@ const FIELD_ALIASES = {
   bathrooms: ["bathrooms", "banos", "features.bathrooms"],
   areaTotal: ["area_total_m2", "total_area", "area", "features.area_total_m2"],
   areaCovered: ["area_covered_m2", "covered_area", "features.area_covered_m2"],
-  parking: ["parking_spaces", "garages", "garage", "features.parking_spaces"]
+  parking: ["parking_spaces", "garages", "garage", "features.parking_spaces"],
+  petPolicy: ["pet_policy", "pets_allowed", "accepts_pets", "features.pet_policy"]
 };
 
 const REQUIRED_LEAVES = [
@@ -31,6 +32,7 @@ const REQUIRED_LEAVES = [
   "property.pricing.currency", "property.pricing.expenses", "property.pricing.expenses_currency",
   "property.features.bedrooms", "property.features.bathrooms", "property.features.area_total_m2",
   "property.features.area_covered_m2", "property.features.parking_spaces",
+  "property.features.pet_policy",
   "source.external_id", "source.url", "source.published_at"
 ];
 
@@ -156,6 +158,16 @@ function currency(value) {
   return mapped ?? (key.length === 3 ? key.toUpperCase() : null);
 }
 
+function petPolicy(value) {
+  if (value === true) return "allowed";
+  if (value === false) return "not_allowed";
+  const key = normalizedKey(value).replace(/ /g, "_");
+  if (["allowed", "yes", "si", "permitted", "pets_allowed"].includes(key)) return "allowed";
+  if (["not_allowed", "no", "prohibited", "pets_not_allowed"].includes(key)) return "not_allowed";
+  if (["conditional", "conditions_apply", "subject_to_approval"].includes(key)) return "conditional";
+  return "unknown";
+}
+
 function stableId(provider, externalId, url, fingerprint) {
   const identity = externalId ? `external:${externalId}` : url ? `url:${url}` : `fingerprint:${fingerprint}`;
   return `lst_${createHash("sha256").update(`${provider}\0${identity}`).digest("hex").slice(0, 16)}`;
@@ -203,7 +215,8 @@ export function normalizeListing(raw, region, now) {
       bathrooms: number(values.bathrooms.value),
       area_total_m2: number(values.areaTotal.value),
       area_covered_m2: number(values.areaCovered.value),
-      parking_spaces: number(values.parking.value)
+      parking_spaces: number(values.parking.value),
+      pet_policy: petPolicy(values.petPolicy.value)
     }
   };
 
@@ -239,7 +252,8 @@ export function normalizeListing(raw, region, now) {
     "property.features.bathrooms": sourceState("property.features.bathrooms", values.bathrooms.alias, "unknown"),
     "property.features.area_total_m2": sourceState("property.features.area_total_m2", values.areaTotal.alias, "unknown"),
     "property.features.area_covered_m2": sourceState("property.features.area_covered_m2", values.areaCovered.alias, "unknown"),
-    "property.features.parking_spaces": sourceState("property.features.parking_spaces", values.parking.alias, "unknown")
+    "property.features.parking_spaces": sourceState("property.features.parking_spaces", values.parking.alias, "unknown"),
+    "property.features.pet_policy": sourceState("property.features.pet_policy", values.petPolicy.alias, "unknown")
   };
 
   const canonicalValues = {
@@ -259,7 +273,7 @@ export function normalizeListing(raw, region, now) {
   delete original._home_ops_inferred_fields;
 
   return {
-    schema_version: 1,
+    schema_version: 2,
     id: stableId(provider, externalId, url, fingerprint),
     status: "new",
     first_seen_at: now,

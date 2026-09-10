@@ -1,13 +1,11 @@
 #!/usr/bin/env node
-import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import YAML from "yaml";
-import { evaluateListing, validateProfileSemantics } from "./lib/evaluate.mjs";
-import { writeEvaluationReports } from "./lib/evaluation-report.mjs";
+import {
+  evaluateListings, loadEvaluationProfile, syncTrackerEvaluations, writeEvaluationSet
+} from "./lib/evaluation-workflow.mjs";
 import { readInventory } from "./lib/inventory.mjs";
-import { createListingValidator, createSchemaValidator } from "./lib/validate.mjs";
-import { runTrackerSync } from "./tracker.mjs";
+import { createListingValidator } from "./lib/validate.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -51,10 +49,7 @@ export async function runEvaluate(options = {}) {
   const profilePath = projectPath(options.profile ?? "config/profile.yml");
   const inventoryPath = projectPath(options.inventory ?? "data/listings.jsonl");
   const reportsDirectory = projectPath(options.reportsDir ?? "reports");
-  const profile = YAML.parse(await readFile(profilePath, "utf8"));
-  const validateProfile = await createSchemaValidator(join(ROOT, "schemas/profile.schema.json"), "evaluation profile");
-  validateProfile(profile);
-  validateProfileSemantics(profile);
+  const { profile } = await loadEvaluationProfile(profilePath);
 
   const listings = await readInventory(inventoryPath);
   if (listings.length === 0) throw new Error(`No canonical listings found in ${inventoryPath}`);
@@ -63,19 +58,14 @@ export async function runEvaluate(options = {}) {
   const selected = options.listing ? listings.filter((listing) => listing.id === options.listing) : listings;
   if (options.listing && selected.length === 0) throw new Error(`Listing not found: ${options.listing}`);
 
-  const validateEvaluation = await createSchemaValidator(join(ROOT, "schemas/evaluation.schema.json"), "evaluation result");
-  const evaluations = selected.sort((left, right) => left.id.localeCompare(right.id)).map((listing) => {
-    const evaluation = evaluateListing(listing, profile, { now, profilePath, inventoryPath });
-    validateEvaluation(evaluation);
-    return evaluation;
+  const evaluations = await evaluateListings({ listings: selected, profile, now, profilePath, inventoryPath });
+  const trackerPath = projectPath(options.tracker ?? "data/tracker.jsonl");
+  const reportPaths = await writeEvaluationSet(reportsDirectory, evaluations, {
+    protectedPaths: { profile: profilePath, inventory: inventoryPath, tracker: trackerPath }
   });
-  const reportPaths = [];
-  for (const evaluation of evaluations) reportPaths.push(await writeEvaluationReports(reportsDirectory, evaluation));
-  const trackerSync = options.listing ? null : await runTrackerSync({
-    now,
-    profile: profilePath,
-    inventory: inventoryPath,
-    tracker: options.tracker
+  const trackerSync = options.listing ? null : await syncTrackerEvaluations({
+    now, profilePath, inventoryPath, listings, evaluations,
+    trackerPath
   });
   return { now, profilePath, inventoryPath, evaluations, reportPaths, trackerSync };
 }

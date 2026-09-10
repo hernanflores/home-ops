@@ -197,6 +197,56 @@ html[data-js="on"] .screen.is-active { display: block; }
 }
 `;
 
+export const INTERACTIVE_STYLES = `
+.discard-form { border: 1px solid var(--warn); background: var(--warn-wash); padding: 12px; }
+.discard-form label { display: block; color: var(--muted); font-size: 13px; }
+.discard-form textarea { width: 100%; min-height: 68px; margin: 6px 0 10px; resize: vertical; font: inherit; }
+.discard-form button { border: 1px solid var(--warn); background: var(--warn); color: white; border-radius: 3px; padding: 6px 10px; font: inherit; cursor: pointer; }
+.discard-form button:disabled { cursor: wait; opacity: .65; }
+.discard-form .form-note, .discard-form .form-status { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+`;
+
+export const INTERACTIVE_CLIENT_SCRIPT = [
+  '"use strict";',
+  '(function () {',
+  '  document.addEventListener("submit", async function (event) {',
+  '    var form = event.target.closest ? event.target.closest(".discard-form") : null;',
+  '    if (!form) return;',
+  '    event.preventDefault();',
+  '    if (!window.confirm("Discard this listing? It will be archived and cannot be restored here.")) return;',
+  '    var button = form.querySelector("button[type=submit]");',
+  '    var status = form.querySelector(".form-status");',
+  '    var reason = form.elements.reason.value;',
+  '    var body = {',
+  '      csrf_token: form.elements.csrf_token.value,',
+  '      expected_updated_at: form.elements.expected_updated_at.value',
+  '    };',
+  '    if (reason.trim()) body.reason = reason;',
+  '    button.disabled = true;',
+  '    status.textContent = "Saving…";',
+  '    try {',
+  '      var response = await fetch("/api/listings/" + encodeURIComponent(form.dataset.listingId) + "/discard", {',
+  '        method: "POST",',
+  '        headers: { "Content-Type": "application/json" },',
+  '        body: JSON.stringify(body)',
+  '      });',
+  '      var result = await response.json().catch(function () { return {}; });',
+  '      if (response.ok) { window.location.reload(); return; }',
+  '      if (response.status === 409) {',
+  '        status.textContent = "The tracker changed after this page loaded. Reloading before another attempt…";',
+  '        window.setTimeout(function () { window.location.reload(); }, 900);',
+  '        return;',
+  '      }',
+  '      status.textContent = result.error || "The discard could not be saved. Your reason is still here.";',
+  '    } catch (error) {',
+  '      status.textContent = "The discard could not be saved. Your reason is still here.";',
+  '    } finally {',
+  '      button.disabled = false;',
+  '    }',
+  '  });',
+  '}());'
+].join("\n");
+
 export const CLIENT_SCRIPT = [
   '"use strict";',
   '(function () {',
@@ -209,17 +259,19 @@ export const CLIENT_SCRIPT = [
   '',
   '  var SORTS = ["fit", "price", "space", "updated"];',
   '  var STATUSES = ["all", "watching", "great"];',
-  '  var state = { route: "list", place: null, sort: "fit", status: "all", nb: "all" };',
+  '  var PET_POLICIES = ["all", "allowed", "conditional", "not_allowed", "unknown"];',
+  '  var state = { route: "list", place: null, sort: "fit", status: "all", nb: "all", pet: "all" };',
   '',
   '  function readHash() {',
   '    var raw = (location.hash || "").replace(/^#/, "");',
   '    var parts = raw.split("?");',
-  '    var path = parts[0] || "list";',
+  '    var initialPlace = MODEL.meta && MODEL.meta.initialListingId;',
+  '    var path = parts[0] || (initialPlace ? "place/" + encodeURIComponent(initialPlace) : "list");',
   '    var query = parts[1] || "";',
   '    if (path.indexOf("place/") === 0) { state.route = "place"; state.place = decodeURIComponent(path.slice(6)); }',
   '    else if (path === "budget") { state.route = "budget"; state.place = null; }',
   '    else { state.route = "list"; state.place = null; }',
-  '    var next = { sort: "fit", status: "all", nb: "all" };',
+  '    var next = { sort: "fit", status: "all", nb: "all", pet: "all" };',
   '    query.split("&").forEach(function (pair) {',
   '      if (!pair) return;',
   '      var bits = pair.split("=");',
@@ -228,8 +280,9 @@ export const CLIENT_SCRIPT = [
   '      if (key === "sort" && SORTS.indexOf(value) >= 0) next.sort = value;',
   '      if (key === "status" && STATUSES.indexOf(value) >= 0) next.status = value;',
   '      if (key === "nb" && value) next.nb = value;',
+  '      if (key === "pet" && PET_POLICIES.indexOf(value) >= 0) next.pet = value;',
   '    });',
-  '    state.sort = next.sort; state.status = next.status; state.nb = next.nb;',
+  '    state.sort = next.sort; state.status = next.status; state.nb = next.nb; state.pet = next.pet;',
   '  }',
   '',
   '  function writeHash() {',
@@ -238,6 +291,7 @@ export const CLIENT_SCRIPT = [
   '    if (state.sort !== "fit") query.push("sort=" + encodeURIComponent(state.sort));',
   '    if (state.status !== "all") query.push("status=" + encodeURIComponent(state.status));',
   '    if (state.nb !== "all") query.push("nb=" + encodeURIComponent(state.nb));',
+  '    if (state.pet !== "all") query.push("pet=" + encodeURIComponent(state.pet));',
   '    var hash = "#" + path + (query.length ? "?" + query.join("&") : "");',
   '    if (location.hash !== hash) { history.replaceState(null, "", hash); }',
   '  }',
@@ -277,6 +331,7 @@ export const CLIENT_SCRIPT = [
   '',
   '  function visible(node) {',
   '    if (state.nb !== "all" && node.getAttribute("data-nb") !== state.nb) return false;',
+  '    if (state.pet !== "all" && node.getAttribute("data-pet-policy") !== state.pet) return false;',
   '    if (state.status === "watching" && node.getAttribute("data-state") !== "watching") return false;',
   '    if (state.status === "great" && node.getAttribute("data-fit-rank") !== "3") return false;',
   '    return true;',

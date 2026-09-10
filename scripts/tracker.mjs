@@ -1,16 +1,19 @@
 #!/usr/bin/env node
-import { mkdir, readFile, realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import YAML from "yaml";
-import { evaluateListing, validateProfileSemantics } from "./lib/evaluate.mjs";
-import { writeEvaluationReports } from "./lib/evaluation-report.mjs";
+import {
+  evaluateListings, evaluationReportLinks, loadEvaluationProfile, syncTrackerEvaluations,
+  writeEvaluationSet, writeTrackerArtifacts
+} from "./lib/evaluation-workflow.mjs";
 import { readInventory } from "./lib/inventory.mjs";
-import { applyTrackerAction, assertTrackerIntegrity } from "./lib/tracker.mjs";
-import { renderTrackerReport, writeTrackerReport } from "./lib/tracker-report.mjs";
-import { buildTrackerView, renderTrackerView, writeTrackerView } from "./lib/tracker-view.mjs";
-import { readTracker, withTrackerLock, writeTracker } from "./lib/tracker-store.mjs";
+import {
+  applyTrackerAction, assertTrackerIntegrity, discardTrackedListing,
+  TrackerConflictError, TrackerNotFoundError
+} from "./lib/tracker.mjs";
+import { buildTrackerView } from "./lib/tracker-view.mjs";
+import { readTracker, trackerStoragePath, withTrackerLock, writeTracker } from "./lib/tracker-store.mjs";
 import { createListingValidator, createSchemaValidator } from "./lib/validate.mjs";
+import { assertOutputsNotNestedUnderInputs, assertSafeOutputPaths } from "./lib/path-safety.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const projectPath = (path) => isAbsolute(path) ? path : resolve(ROOT, path);
@@ -29,15 +32,6 @@ function nonBlank(value, label) {
   return value;
 }
 
-async function filesystemIdentity(path) {
-  try {
-    return await realpath(path);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    return join(await realpath(dirname(path)), basename(path));
-  }
-}
-
 async function context(options) {
   const trackerPath = projectPath(options.tracker ?? "data/tracker.jsonl");
   const inventoryPath = projectPath(options.inventory ?? "data/listings.jsonl");
@@ -52,11 +46,7 @@ async function context(options) {
 
 async function evaluationContext(options) {
   const profilePath = projectPath(options.profile ?? "config/profile.yml");
-  const profile = YAML.parse(await readFile(profilePath, "utf8"));
-  const validateProfile = await createSchemaValidator(join(ROOT, "schemas/profile.schema.json"), "evaluation profile");
-  validateProfile(profile);
-  validateProfileSemantics(profile);
-  return { profilePath, profile };
+  return loadEvaluationProfile(profilePath);
 }
 
 function action(options, now) {
@@ -94,9 +84,9 @@ function requireActionInput(options) {
 export async function runTracker(options) {
   const now = iso(options.now ?? Date.now(), "--now");
   requireActionInput(options);
-  const trackerPath = projectPath(options.tracker ?? "data/tracker.jsonl");
+  const trackerPath = await trackerStoragePath(projectPath(options.tracker ?? "data/tracker.jsonl"));
   return withTrackerLock(trackerPath, async () => {
-    const current = await context(options);
+    const current = await context({ ...options, tracker: trackerPath });
     if (!current.listings.some((listing) => listing.id === options.listing)) throw new Error(`Listing not found: ${options.listing}`);
     const result = applyTrackerAction(current.records, options.listing, action(options, now), now);
     result.records.forEach(current.validateTracker);
@@ -108,41 +98,34 @@ export async function runTracker(options) {
 
 export async function runTrackerSync(options = {}) {
   const now = iso(options.now ?? Date.now(), "--now");
-  const trackerPath = projectPath(options.tracker ?? "data/tracker.jsonl");
+  const current = await context(options);
+  const { profilePath, profile } = await evaluationContext(options);
+  const evaluations = await evaluateListings({
+    listings: current.listings, profile, now, profilePath, inventoryPath: current.inventoryPath
+  });
+  return syncTrackerEvaluations({
+    trackerPath: current.trackerPath, inventoryPath: current.inventoryPath, profilePath,
+    listings: current.listings, evaluations, now
+  });
+}
+
+export async function runTrackerDiscard(options) {
+  const now = iso(options.now ?? Date.now(), "--now");
+  const expectedUpdatedAt = iso(options.expectedUpdatedAt, "expected_updated_at");
+  const trackerPath = await trackerStoragePath(projectPath(options.tracker ?? "data/tracker.jsonl"));
   return withTrackerLock(trackerPath, async () => {
-    const current = await context(options);
-    const { profilePath, profile } = await evaluationContext(options);
-    const validateEvaluation = await createSchemaValidator(join(ROOT, "schemas/evaluation.schema.json"), "evaluation result");
-    const evaluations = current.listings.toSorted((left, right) => left.id.localeCompare(right.id)).map((listing) => {
-      const evaluation = evaluateListing(listing, profile, { now, profilePath, inventoryPath: current.inventoryPath });
-      validateEvaluation(evaluation);
-      return evaluation;
-    });
-    const tracked = new Set(current.records.map((record) => record.listing_id));
-    const candidates = evaluations.filter((evaluation) => evaluation.recommendation !== "discard");
-    const added = [];
-    let records = current.records;
-    for (const evaluation of candidates) {
-      if (tracked.has(evaluation.listing.id)) continue;
-      const result = applyTrackerAction(records, evaluation.listing.id, { type: "start" }, now);
-      records = result.records;
-      tracked.add(evaluation.listing.id);
-      added.push(evaluation.listing.id);
+    const current = await context({ ...options, tracker: trackerPath });
+    if (!current.listings.some((listing) => listing.id === options.listing)) {
+      throw new TrackerNotFoundError(`Listing not found: ${options.listing}`);
     }
-    records.forEach(current.validateTracker);
-    assertTrackerIntegrity(records, current.listings);
-    if (added.length) await writeTracker(current.trackerPath, records, current.source);
-    return {
-      now,
-      trackerPath: current.trackerPath,
-      inventoryPath: current.inventoryPath,
-      profilePath,
-      records,
-      evaluations,
-      candidates: candidates.map((evaluation) => evaluation.listing.id),
-      added,
-      changed: added.length > 0
-    };
+    const record = current.records.find((entry) => entry.listing_id === options.listing);
+    if (!record) throw new TrackerNotFoundError(`Listing is not tracked: ${options.listing}`);
+    if (record.updated_at !== expectedUpdatedAt) throw new TrackerConflictError("Tracker record changed after this page was loaded");
+    const result = discardTrackedListing(current.records, options.listing, { reason: options.reason, now });
+    result.records.forEach(current.validateTracker);
+    assertTrackerIntegrity(result.records, current.listings);
+    await writeTracker(current.trackerPath, result.records, current.source);
+    return { now: result.record.updated_at, trackerPath: current.trackerPath, inventoryPath: current.inventoryPath, ...result };
   });
 }
 
@@ -151,56 +134,60 @@ export async function runTrackerReport(options = {}) {
   const current = await context(options);
   const { profilePath, profile } = await evaluationContext(options);
   const reportPath = projectPath(options.output ?? "reports/tracker.md");
-  await mkdir(dirname(reportPath), { recursive: true });
-  const reportIdentity = await filesystemIdentity(reportPath);
-  const inputIdentities = await Promise.all([current.trackerPath, current.inventoryPath, profilePath].map(filesystemIdentity));
-  if (inputIdentities.includes(reportIdentity)) {
-    throw new Error("Tracker report output must not overwrite a canonical input or profile");
-  }
   const viewPath = options.html ? projectPath(options.htmlOutput ?? "reports/tracker.html") : null;
+  const canonicalInputs = {
+    tracker: current.trackerPath, inventory: current.inventoryPath, profile: profilePath
+  };
+  await assertOutputsNotNestedUnderInputs(canonicalInputs, {
+    trackerReport: reportPath, trackerView: viewPath
+  }, "Tracker output must not be nested under a canonical input or profile");
+  await assertSafeOutputPaths(canonicalInputs, { trackerReport: reportPath },
+    "Tracker report output must not overwrite a canonical input or profile");
   if (viewPath) {
-    await mkdir(dirname(viewPath), { recursive: true });
-    const viewIdentity = await filesystemIdentity(viewPath);
-    if (inputIdentities.includes(viewIdentity)) {
-      throw new Error("Tracker view output must not overwrite a canonical input or profile");
-    }
-    if (viewIdentity === reportIdentity) {
-      throw new Error("Tracker view output must not overwrite the tracker report");
-    }
+    await assertSafeOutputPaths(canonicalInputs, { trackerView: viewPath },
+      "Tracker view output must not overwrite a canonical input or profile");
+    await assertSafeOutputPaths({ trackerReport: reportPath }, { trackerView: viewPath },
+      "Tracker view output must not overwrite the tracker report");
   }
   const listingById = new Map(current.listings.map((listing) => [listing.id, listing]));
-  const evaluations = current.records.map((record) => evaluateListing(listingById.get(record.listing_id), profile, {
-    now, profilePath, inventoryPath: current.inventoryPath
-  }));
-  const evaluationReports = new Map();
-  for (const evaluation of evaluations) {
-    const paths = await writeEvaluationReports(dirname(reportPath), evaluation);
-    evaluationReports.set(evaluation.listing.id, relative(dirname(reportPath), paths.markdownPath).replaceAll("\\", "/"));
-  }
-  const report = renderTrackerReport({
+  const trackedListings = current.records.map((record) => listingById.get(record.listing_id));
+  const evaluations = await evaluateListings({
+    listings: trackedListings, profile, now, profilePath, inventoryPath: current.inventoryPath
+  });
+  const reportPaths = await writeEvaluationSet(dirname(reportPath), evaluations, {
+    protectedPaths: canonicalInputs,
+    otherOutputs: { trackerReport: reportPath, trackerView: viewPath }
+  });
+  return writeTrackerArtifacts({
+    now, trackerPath: current.trackerPath, inventoryPath: current.inventoryPath,
+    records: current.records, listings: current.listings, evaluations, profile, reportPath, viewPath,
+    evaluationReports: evaluationReportLinks(evaluations, reportPaths, dirname(reportPath))
+  });
+}
+
+export async function buildLiveTrackerView(options = {}) {
+  const now = iso(options.now ?? Date.now(), "--now");
+  const current = await context(options);
+  const { profilePath, profile } = await evaluationContext(options);
+  const listingById = new Map(current.listings.map((listing) => [listing.id, listing]));
+  const evaluations = await evaluateListings({
+    listings: current.records.map((record) => listingById.get(record.listing_id)),
+    profile, now, profilePath, inventoryPath: current.inventoryPath
+  });
+  return buildTrackerView({
     now,
     trackerPath: current.trackerPath,
     inventoryPath: current.inventoryPath,
     records: current.records,
     listings: current.listings,
     evaluations,
-    evaluationReports
+    profile
   });
-  await writeTrackerReport(reportPath, report);
-  if (viewPath) {
-    const view = buildTrackerView({
-      now,
-      trackerPath: current.trackerPath,
-      inventoryPath: current.inventoryPath,
-      records: current.records,
-      listings: current.listings,
-      evaluations,
-      evaluationReports,
-      profile
-    });
-    await writeTrackerView(viewPath, renderTrackerView(view));
-  }
-  return { now, reportPath, viewPath, records: current.records, evaluations };
+}
+
+export async function runTrackerServe(options = {}) {
+  const { startTrackerServer } = await import("./lib/tracker-server.mjs");
+  return startTrackerServer(options);
 }
 
 const BOOLEAN_OPTIONS = new Set(["json", "html"]);
@@ -213,11 +200,12 @@ function parse(argv) {
   const commandOptions = {
     start: [], transition: ["to"], availability: ["to"], note: ["text"], question: ["text"],
     answer: ["question", "text"], visit: ["visitedAt", "notes"], decision: ["decision", "reason"],
-    report: ["profile", "output", "html", "htmlOutput"], sync: ["profile"]
+    report: ["profile", "output", "html", "htmlOutput"], sync: ["profile"],
+    serve: ["profile", "port"]
   };
   if (!Object.hasOwn(commandOptions, command)) throw new Error(`Unknown tracker command: ${command}`);
   const allowed = new Set([...common, ...commandOptions[command]]);
-  const noListing = command === "report" || command === "sync";
+  const noListing = command === "report" || command === "sync" || command === "serve";
   const args = noListing ? [possibleListing, ...rest].filter(Boolean) : rest;
   if (!noListing) options.listing = possibleListing;
   for (let index = 0; index < args.length; index += 1) {
@@ -237,10 +225,11 @@ function parse(argv) {
 function usage() {
   return `Usage: npm run tracker -- <command> [listing-id] [options]
 
-Commands: start, transition, availability, note, question, answer, visit, decision, sync, report
+Commands: start, transition, availability, note, question, answer, visit, decision, sync, report, serve
 Common options: --tracker <path> --inventory <path> --now <ISO> --json
 Sync options: --profile <path>
 Report options: --profile <path> --output <path> --html --html-output <path>
+Serve options: --profile <path> --port <0-65535> (default: operating-system assigned)
 `;
 }
 
@@ -248,6 +237,21 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   Promise.resolve().then(async () => {
     const options = parse(process.argv.slice(2));
     if (options.help) return process.stdout.write(usage());
+    if (options.command === "serve") {
+      const running = await runTrackerServe(options);
+      process.stdout.write(`Tracker server: ${running.url}\n`);
+      await new Promise((resolve, reject) => {
+        let closing = false;
+        const shutdown = () => {
+          if (closing) return;
+          closing = true;
+          running.close().then(resolve, reject);
+        };
+        process.once("SIGINT", shutdown);
+        process.once("SIGTERM", shutdown);
+      });
+      return;
+    }
     const result = options.command === "report"
       ? await runTrackerReport(options)
       : options.command === "sync"

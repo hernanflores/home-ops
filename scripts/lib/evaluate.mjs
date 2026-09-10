@@ -8,7 +8,8 @@ const MONETARY_CURRENCIES = {
 const STRING_FIELDS = new Set([
   "property.operation", "property.property_type", "property.location.country_code",
   "property.location.admin_area", "property.location.city", "property.location.neighborhood",
-  "property.pricing.currency", "property.pricing.expenses_currency", "freshness.state"
+  "property.pricing.currency", "property.pricing.expenses_currency",
+  "property.features.pet_policy", "freshness.state"
 ]);
 
 const NUMBER_FIELDS = new Set([
@@ -21,6 +22,8 @@ const LOCATION_FIELDS = new Set([
   "property.location.country_code", "property.location.admin_area",
   "property.location.city", "property.location.neighborhood"
 ]);
+
+const PET_POLICY_VALUES = new Set(["allowed", "not_allowed", "conditional", "unknown"]);
 
 function getPath(object, path) {
   return path.split(".").reduce((value, key) => value?.[key], object);
@@ -69,6 +72,9 @@ function validateCriterion(criterion) {
     }
     const values = Array.isArray(criterion.value) ? criterion.value : [criterion.value];
     if (values.some((value) => typeof value !== "string")) throw new Error(`${criterion.id}: ${criterion.field} requires string values`);
+    if (criterion.field === "property.features.pet_policy" && values.some((value) => !PET_POLICY_VALUES.has(value))) {
+      throw new Error(`${criterion.id}: property.features.pet_policy requires canonical pet-policy values`);
+    }
   }
   if (NUMBER_FIELDS.has(criterion.field)) {
     if (criterion.operator === "one_of") throw new Error(`${criterion.id}: ${criterion.field} does not support one_of`);
@@ -133,6 +139,9 @@ function criterionResult(listing, criterion) {
   }
   if (provenance === "inferred" && !criterion.allow_inferred) {
     return { ...base, outcome: "unknown", reason: `${criterion.field} is inferred but this criterion does not allow inferred evidence` };
+  }
+  if (criterion.field === "property.features.pet_policy" && actual === "conditional") {
+    return { ...base, outcome: "unknown", reason: "pet approval depends on unspecified conditions" };
   }
 
   if (currencyPath) {

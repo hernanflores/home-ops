@@ -315,13 +315,75 @@ sources made one request with zero retries and zero cache hits, no raw response
 was retained, and artifact audits found no contact fields, email addresses, or
 phone-shaped values. The offline suite passed 141 tests.
 
+On 2026-08-31 Montevideo Estate was added under user-supplied written
+authorization for personal use. Its apartment and house rental card scans use
+strict uncached HTTP extraction. Two isolated acceptance passes created four
+sanitized records, then kept all four unchanged with one request per source,
+zero retries, and no contact data retained. The offline suite passed 147 tests.
+
+## Milestone 8: Integrated Review Workflow
+
+**Status:** In progress
+
+Improve the local review loop with canonical pet-policy evidence, bounded
+provider fact enrichment, one-command scan postprocessing, and an interactive
+loopback tracker view. Implementation scope and acceptance criteria are defined
+in the linked plans.
+
+### Plans
+
+- [x] Implement the canonical pet-policy migration, profile criterion, and
+      tracker filters in [the pet policy plan](plans/pet-policy-filter.md).
+- [ ] Extract area and pet facts through source-specific, privacy-preserving
+      adapters in [the provider enrichment plan](plans/provider-fact-enrichment.md).
+- [x] Add an opt-in one-pass scan, evaluation, tracker synchronization, and view
+      pipeline in [the integrated scan plan](plans/scan-evaluate-track-pipeline.md).
+- [x] Add safe canonical discard operations through a loopback-only server while
+      preserving static HTML in [the tracker synchronization plan](plans/interactive-tracker-sync.md).
+
+### Proposed Exit Criteria
+
+- [x] Pet permission is canonical, provenance-backed, migration-safe, and
+      deterministically filterable without treating unknown or conditional data
+      as an explicit match.
+- [ ] Provider enrichment retains only approved normalized facts, preserves area
+      semantics, and does not retain contact-bearing source prose or raw pages.
+- [x] One opt-in scan command evaluates each listing once, synchronizes the
+      tracker additively, and produces both tracker views with explicit phase
+      failure reporting.
+- [x] A localhost tracker discard records a decision and terminal archive in one
+      locked atomic write while the static HTML view remains read-only.
+- [ ] Offline tests, migration tests, source documentation, architecture
+      documentation, and bounded live acceptance evidence required by the plans
+      are complete.
+
+Interactive tracker acceptance evidence: the loopback-only server uses a
+per-launch CSRF token, exact Host and Origin validation, closed bounded JSON,
+restrictive no-store responses, and the shared server-rendered tracker model.
+Discard appends one decision and one archive transition under one lock and one
+atomic `0600` write; stale and concurrent requests conflict without data loss.
+Static HTML remains free of mutation controls and request code. The 163-test
+offline suite passed, including real ephemeral-port HTTP and clean SIGTERM
+shutdown coverage.
+
+Integrated pipeline acceptance evidence: `npm run scan --
+--evaluate-and-track` preflights the profile, HTML ceiling, report directories,
+and filesystem identities before providers; commits scan state before one
+stable ordered evaluation pass; reuses validated evaluations for locked,
+additive tracker synchronization and both tracker views; and reports explicit
+phase, artifact, tracker-change, and resume details after post-commit failures.
+Tests cover opt-out behavior, custom paths, one timestamp, one evaluation per
+listing, unchanged rescans, discard exclusion, partial and total provider
+failure, unsafe preflight aliases, CLI validation, and committed-state failure
+reporting. The 172-test offline suite passed.
+
 ## Cross-Cutting Backlog
 
 - [x] Select and add an explicit open-source license.
 - [x] Add continuous integration for `npm test`.
 - [x] Add contribution and security-reporting documentation.
 - [ ] Define safe system-update behavior that never overwrites user-owned paths.
-- [ ] Add migration tests before changing the canonical listing schema.
+- [x] Add migration tests before changing the canonical listing schema.
 - [ ] Add privacy checks preventing personal data from entering public fixtures.
 - [x] Keep `README.md`, `DATA_CONTRACT.md`, and this roadmap synchronized with
       shipped behavior.

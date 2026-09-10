@@ -23,6 +23,7 @@
     "evaluate": "node scripts/evaluate.mjs",
     "financing": "node scripts/financing.mjs",
     "market": "node scripts/market.mjs",
+    "migrate:listings": "node scripts/migrate-listings.mjs",
     "scan": "node scripts/scan.mjs",
     "tracker": "node scripts/tracker.mjs",
     "tracker:check": "node scripts/tracker-check.mjs",

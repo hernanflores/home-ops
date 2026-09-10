@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import YAML from "yaml";
 import { normalizeListing } from "../scripts/lib/normalize.mjs";
 import { writeInventory } from "../scripts/lib/inventory.mjs";
+import { discardTrackedListing, replayTrackerRecord } from "../scripts/lib/tracker.mjs";
 import { withTrackerLock } from "../scripts/lib/tracker-store.mjs";
-import { runTracker, runTrackerReport, runTrackerSync } from "../scripts/tracker.mjs";
+import { runTracker, runTrackerDiscard, runTrackerReport, runTrackerSync } from "../scripts/tracker.mjs";
 import { runTrackerCheck } from "../scripts/tracker-check.mjs";
 
 const NOW = "2026-08-20T12:00:00.000Z";
@@ -53,6 +54,83 @@ test("tracker enforces lifecycle transitions and terminal archive", async () => 
   assert.equal((await runTrackerCheck({ inventory: fixture.inventory, tracker: fixture.tracker })).records.length, 1);
 });
 
+test("composite discard records one decision and one terminal archive in one write", async () => {
+  const fixture = await setup();
+  const started = await runTracker(options(fixture, "start"));
+  const before = JSON.parse((await readFile(fixture.tracker, "utf8")).trim());
+  const result = await runTrackerDiscard({
+    inventory: fixture.inventory,
+    tracker: fixture.tracker,
+    listing: fixture.listing.id,
+    expectedUpdatedAt: started.record.updated_at,
+    reason: "Too far away",
+    now: NOW
+  });
+
+  assert.equal(result.record.state, "archived");
+  assert.equal(result.record.events.length, before.events.length + 2);
+  assert.deepEqual(result.events.map((event) => event.type), ["decision_recorded", "state_changed"]);
+  assert.deepEqual(result.events[0].payload, { decision: "discard", reason: "Too far away" });
+  assert.deepEqual(result.events[1].payload, { from: "watching", to: "archived" });
+  assert.equal(result.events[0].recorded_at, result.events[1].recorded_at);
+  assert.ok(result.record.updated_at > started.record.updated_at, "a distinct mutation advances the stale-page token");
+  assert.deepEqual(replayTrackerRecord(result.record), {
+    state: "archived",
+    availability: "unknown",
+    created_at: NOW,
+    updated_at: result.record.updated_at
+  });
+  assert.equal((await runTrackerCheck({ inventory: fixture.inventory, tracker: fixture.tracker })).records[0].state, "archived");
+  assert.equal((await stat(fixture.tracker)).mode & 0o777, 0o600);
+
+  const archivedSource = await readFile(fixture.tracker, "utf8");
+  await assert.rejects(runTrackerDiscard({
+    inventory: fixture.inventory,
+    tracker: fixture.tracker,
+    listing: fixture.listing.id,
+    expectedUpdatedAt: result.record.updated_at,
+    now: "2026-08-20T13:00:00Z"
+  }), /already archived/);
+  assert.equal(await readFile(fixture.tracker, "utf8"), archivedSource);
+});
+
+test("composite discard rejects stale, missing, and blank-reason requests without writing", async () => {
+  const fixture = await setup();
+  const started = await runTracker(options(fixture, "start"));
+  const source = await readFile(fixture.tracker, "utf8");
+  const base = {
+    inventory: fixture.inventory,
+    tracker: fixture.tracker,
+    listing: fixture.listing.id,
+    expectedUpdatedAt: started.record.updated_at,
+    now: "2026-08-20T13:00:00Z"
+  };
+  await assert.rejects(runTrackerDiscard({ ...base, expectedUpdatedAt: "2026-08-20T00:00:00Z" }), /changed after this page/);
+  await assert.rejects(runTrackerDiscard({ ...base, reason: "   " }), /non-whitespace/);
+  await assert.rejects(runTrackerDiscard({ ...base, listing: "lst_0000000000000000" }), /not found/i);
+  assert.equal(await readFile(fixture.tracker, "utf8"), source);
+
+  const pure = discardTrackedListing([started.record], fixture.listing.id, { now: "2026-08-20T13:00:00Z" });
+  assert.equal(pure.events[0].payload.reason, null);
+});
+
+test("composite discard refuses malformed canonical tracker data without rewriting it", async () => {
+  const fixture = await setup();
+  const started = await runTracker(options(fixture, "start"));
+  const malformed = JSON.parse((await readFile(fixture.tracker, "utf8")).trim());
+  malformed.state = "visited";
+  const source = `${JSON.stringify(malformed)}\n`;
+  await writeFile(fixture.tracker, source);
+  await assert.rejects(runTrackerDiscard({
+    inventory: fixture.inventory,
+    tracker: fixture.tracker,
+    listing: fixture.listing.id,
+    expectedUpdatedAt: started.record.updated_at,
+    now: "2026-08-20T13:00:00Z"
+  }), /state does not match event history/);
+  assert.equal(await readFile(fixture.tracker, "utf8"), source);
+});
+
 test("tracker sync adds non-discarded listings once and preserves existing states", async () => {
   const fixture = await setup();
   const discarded = normalizeListing({
@@ -81,6 +159,36 @@ test("tracker sync adds non-discarded listings once and preserves existing state
   assert.equal(second.changed, false);
   assert.equal(second.records[0].state, "shortlisted");
   assert.equal(second.records[0].events.length, 2);
+});
+
+test("tracker sync preserves every existing lifecycle state byte-for-byte", async () => {
+  const cases = {
+    watching: [],
+    shortlisted: ["shortlisted"],
+    contacted: ["shortlisted", "contacted"],
+    visited: ["shortlisted", "contacted", "visited"],
+    archived: ["shortlisted", "contacted", "visited", "archived"]
+  };
+  for (const [state, transitions] of Object.entries(cases)) {
+    const fixture = await setup();
+    await runTracker(options(fixture, "start"));
+    for (let index = 0; index < transitions.length; index += 1) {
+      await runTracker(options(fixture, "transition", {
+        to: transitions[index],
+        now: `2026-08-20T${String(13 + index).padStart(2, "0")}:00:00Z`
+      }));
+    }
+    const before = await readFile(fixture.tracker, "utf8");
+    const result = await runTrackerSync({
+      inventory: fixture.inventory,
+      tracker: fixture.tracker,
+      profile: fixture.profile,
+      now: "2026-08-21T12:00:00Z"
+    });
+    assert.equal(result.changed, false, state);
+    assert.equal(result.records[0].state, state);
+    assert.equal(await readFile(fixture.tracker, "utf8"), before, state);
+  }
 });
 
 test("tracker records independent events idempotently and renders a safe review", async () => {

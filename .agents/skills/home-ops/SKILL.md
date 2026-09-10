@@ -31,8 +31,8 @@ Before executing a workflow:
 
 Currently implemented: local JSON/CSV, approved RSS/Atom feeds, approved and
 opt-in Houzez/WordPress property endpoints, and opt-in personal-use InfoCasas,
-PROP, Vignolo RSS, Portales del Uruguay browser, Casasweb API, and BuscandoCasa
-SSR card scans through `scan`;
+PROP, Vignolo RSS, Portales del Uruguay browser, Casasweb API, BuscandoCasa,
+Zenith, and Montevideo Estate category-card HTTP scans through `scan`;
 deterministic profile evaluation through `evaluate`; and
 event-backed tracking and neutral comparison through `tracker`; deterministic
 market evidence and comparable ranges through `valuation`; deterministic

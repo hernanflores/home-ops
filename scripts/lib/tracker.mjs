@@ -11,6 +11,10 @@ const TRANSITIONS = {
   archived: new Set()
 };
 
+export class TrackerConflictError extends Error {}
+export class TrackerNotFoundError extends Error {}
+export class TrackerValidationError extends Error {}
+
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") {
@@ -25,6 +29,18 @@ export function trackerEventId(listingId, type, recordedAt, payload) {
 
 function event(listingId, type, recordedAt, payload) {
   return { id: trackerEventId(listingId, type, recordedAt, payload), type, recorded_at: recordedAt, payload };
+}
+
+function nextTimestamp(now, previous) {
+  const current = new Date(now).valueOf();
+  const prior = new Date(previous).valueOf();
+  return current > prior ? new Date(current).toISOString() : new Date(prior + 1).toISOString();
+}
+
+function optionalNonBlank(value, label) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || value.trim() === "") throw new TrackerValidationError(`${label} must contain non-whitespace text`);
+  return value;
 }
 
 export function replayTrackerRecord(record) {
@@ -131,4 +147,29 @@ export function applyTrackerAction(records, listingId, action, now) {
   replayTrackerRecord(updated);
   byId.set(listingId, updated);
   return { records: [...byId.values()].sort((a, b) => a.listing_id.localeCompare(b.listing_id)), record: updated, changed: true, event: nextEvent };
+}
+
+export function discardTrackedListing(records, listingId, options = {}) {
+  const byId = new Map(records.map((record) => [record.listing_id, record]));
+  const record = byId.get(listingId);
+  if (!record) throw new TrackerNotFoundError(`Listing is not tracked: ${listingId}`);
+  if (record.state === "archived") throw new TrackerConflictError(`Listing is already archived: ${listingId}`);
+  const reason = optionalNonBlank(options.reason, "reason");
+  const recordedAt = nextTimestamp(options.now, record.updated_at);
+  const decision = event(listingId, "decision_recorded", recordedAt, { decision: "discard", reason });
+  const transition = event(listingId, "state_changed", recordedAt, { from: record.state, to: "archived" });
+  const updated = {
+    ...record,
+    state: "archived",
+    updated_at: recordedAt,
+    events: [...record.events, decision, transition]
+  };
+  replayTrackerRecord(updated);
+  byId.set(listingId, updated);
+  return {
+    records: [...byId.values()].sort((left, right) => left.listing_id.localeCompare(right.listing_id)),
+    record: updated,
+    changed: true,
+    events: [decision, transition]
+  };
 }

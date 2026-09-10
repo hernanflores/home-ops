@@ -92,6 +92,28 @@ sources:
   #     automation_unspecified_acknowledged: true
   #     terms_absent_acknowledged: true
 
+  # Montevideo Estate has written authorization for private personal use. Only
+  # sanitized rental cards are retained; descriptions, images, addresses and
+  # contact data are excluded. Use one entry per property type.
+  # - id: montevideo-estate-apartments-rent
+  #   type: montevideo-estate
+  #   url: https://montevideo.estate/es/montevideo/alquiler/apartamentos
+  #   provider: montevideo-estate
+  #   max_listings: 25
+  #   max_pages: 3
+  #   min_interval_ms: 5000
+  #   max_retries: 1
+  #   defaults:
+  #     country_code: UY
+  #   compliance:
+  #     confirmed: true
+  #     terms_url: https://montevideo.estate/info/termsofuse
+  #     reviewed_at: 2026-08-31
+  #     terms_status: ambiguous
+  #     mode: personal-use
+  #     risk_acknowledged: true
+  #     authorization_acknowledged: true
+
   # Casasweb documents a zero-key API, but its generic terms do not define
   # private automation or retained listing history. Only the exact apartment
   # and house rental queries are supported; raw API responses are not cached.
@@ -153,6 +175,31 @@ sources:
   #     terms_status: absent
   #     mode: personal-use
   #     risk_acknowledged: true
+
+  # Zenith Real Estate publishes server-rendered category cards but no terms of
+  # use or robots.txt. Only exact category paths are accepted; detail pages,
+  # descriptions, images, addresses and contact data are excluded. Enable only
+  # for acknowledged private personal use after selecting operation and scope.
+  # - id: zenith-apartments-sale
+  #   type: zenith
+  #   url: https://www.zenithrealestate.com.uy/apartamentos/en-venta/
+  #   provider: zenith
+  #   max_listings: 10
+  #   max_pages: 1
+  #   min_interval_ms: 5000
+  #   max_retries: 1
+  #   defaults:
+  #     country_code: UY
+  #     admin_area: Maldonado
+  #   compliance:
+  #     confirmed: true
+  #     terms_url: https://www.zenithrealestate.com.uy/
+  #     reviewed_at: 2026-08-31
+  #     terms_status: absent
+  #     mode: personal-use
+  #     risk_acknowledged: true
+  #     automation_unspecified_acknowledged: true
+  #     terms_absent_acknowledged: true
 
   # Uruguay Houzez examples reviewed on 2026-08-27 include Antonio Mieres,
   # Allegro, Exito Inmobiliario, Sierras del Este and Mape. Each must be a

@@ -10,7 +10,7 @@
     "unknown_fields", "duplicate", "history", "original"
   ],
   "properties": {
-    "schema_version": { "const": 1 },
+    "schema_version": { "const": 2 },
     "id": { "type": "string", "pattern": "^lst_[a-f0-9]{16}$" },
     "status": { "enum": ["new", "updated", "unchanged"] },
     "first_seen_at": { "type": "string", "format": "date-time" },
@@ -73,13 +73,14 @@
         "features": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["bedrooms", "bathrooms", "area_total_m2", "area_covered_m2", "parking_spaces"],
+          "required": ["bedrooms", "bathrooms", "area_total_m2", "area_covered_m2", "parking_spaces", "pet_policy"],
           "properties": {
             "bedrooms": { "type": ["number", "null"], "minimum": 0 },
             "bathrooms": { "type": ["number", "null"], "minimum": 0 },
             "area_total_m2": { "type": ["number", "null"], "exclusiveMinimum": 0 },
             "area_covered_m2": { "type": ["number", "null"], "exclusiveMinimum": 0 },
-            "parking_spaces": { "type": ["number", "null"], "minimum": 0 }
+            "parking_spaces": { "type": ["number", "null"], "minimum": 0 },
+            "pet_policy": { "enum": ["allowed", "not_allowed", "conditional", "unknown"] }
           }
         }
       }

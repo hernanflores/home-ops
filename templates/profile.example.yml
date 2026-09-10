@@ -27,6 +27,11 @@ hard_filters:
     operator: at_most
     value: 1600
     currency: USD
+  - id: pets
+    label: Pets explicitly allowed
+    field: property.features.pet_policy
+    operator: equals
+    value: allowed
 
 # Weights need not total 100. The score is earned weight / total configured
 # weight; evidence coverage reports how much weighted data was actually known.

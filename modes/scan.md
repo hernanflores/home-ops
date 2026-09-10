@@ -2,7 +2,8 @@
 
 This mode supports local JSON/CSV files, approved or personal-use opt-in
 RSS/Atom and Houzez sources, and source-specific providers including InfoCasas,
-PROP, Vignolo, Portales del Uruguay, Casasweb, and BuscandoCasa when their
+PROP, Vignolo, Portales del Uruguay, Casasweb, BuscandoCasa, Zenith, and
+Montevideo Estate when their
 required acknowledgements and safeguards are configured.
 
 ## Workflow
@@ -17,6 +18,16 @@ required acknowledgements and safeguards are configured.
 5. Summarize new, updated, stale and duplicate-candidate counts. Surface missing
    data without filling it in.
 6. Report source health, cache usage, retries, and isolated failures.
+
+Use `npm run scan -- --evaluate-and-track` when the user requests the complete
+review refresh. This opt-in command preflights the private profile and output
+paths, scans, evaluates the full post-scan inventory once, additively
+synchronizes the tracker, and writes both tracker views. Optional overrides are
+`--profile`, `--tracker`, `--tracker-output`, and `--tracker-html-output`; the
+evaluation and default tracker outputs follow `--reports-dir` or
+`config.reports_dir`. If a later phase fails after inventory commit, report the
+phase details and resume command printed by the script. Do not imply that
+canonical or derived files were rolled back.
 
 Do not scan a portal without a current source-specific terms and robots review.
 Use `modes/add-source.md` to onboard a new portal. Personal-use automation with

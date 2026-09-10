@@ -80,7 +80,22 @@ npm run scan -- --input /path/to/listings.csv --provider portal-export
 ```
 
 The format is inferred from the extension. Use `--format json` or
-`--format csv` to override it.
+`--format csv` to override it. Pet policy may be supplied through the bounded
+fields `pet_policy`, `pets_allowed`, `accepts_pets`, or
+`features.pet_policy`. Accepted values normalize to `allowed`, `not_allowed`,
+`conditional`, or `unknown`; missing or unrecognized values remain `unknown`,
+and a generic mention of pets is not treated as permission.
+
+Inventories created before schema version 2 require an explicit migration:
+
+```bash
+npm run migrate:listings -- up
+# Reversible rollback, if needed:
+npm run migrate:listings -- down
+```
+
+Add `--inventory <path>` after the direction for a non-default inventory. Both
+directions validate their input and output and replace the JSONL file atomically.
 
 ## Configured Sources
 
@@ -108,6 +123,28 @@ npm run scan
 ```
 
 The command prints the canonical inventory and generated report paths.
+
+To run the complete review pipeline after a configured scan, opt in explicitly:
+
+```bash
+npm run scan -- --evaluate-and-track
+```
+
+This scans configured sources, evaluates every listing in the complete
+post-scan canonical inventory once, writes the per-listing evaluation reports,
+additively synchronizes non-discarded untracked listings, and rebuilds both
+`reports/tracker.md` and `reports/tracker.html`. Existing tracker lifecycle
+states are never replaced by evaluation recommendations. The profile defaults
+to `config/profile.yml`, and every phase uses one timestamp.
+
+Use `--profile <path>`, `--tracker <path>`, `--tracker-output <path>`, and
+`--tracker-html-output <path>` for pipeline-specific paths. Evaluation reports
+and default tracker outputs follow `--reports-dir` or the configured
+`reports_dir`. Without `--evaluate-and-track`, scan behavior remains unchanged.
+Pipeline preflight validates the profile, HTML price ceiling, and filesystem
+identities before provider requests. A failure after inventory commit reports
+the failed phase, completed artifacts, whether tracker state changed, and a
+standalone resume command instead of claiming rollback.
 
 ## Evaluate Property Fit
 
@@ -159,6 +196,13 @@ earns zero. Monetary fields such as `property.pricing.price` also require
 `currency`. Set `allow_inferred: true` explicitly when inferred canonical
 evidence may satisfy a criterion.
 
+`property.features.pet_policy` has dedicated semantics for a requirement such
+as `equals: allowed`: `allowed` passes, `not_allowed` fails, and `conditional`
+or `unknown` stays indeterminate and generates a confirmation question.
+Conditional means permission depends on conditions the source did not specify;
+it is never promoted to a match. Inferred pet evidence still requires
+`allow_inferred: true`.
+
 Hard filters produce `eligible`, `ineligible`, or `indeterminate`. Unknown or
 disallowed inferred values never pass. Weighted unknowns earn zero points while
 evidence coverage reports how much of the configured score had usable evidence.
@@ -208,6 +252,7 @@ npm run tracker -- decision lst_0123456789abcdef --decision "Keep watching" --re
 npm run tracker:check
 npm run tracker -- report
 npm run tracker -- report --html
+npm run tracker -- serve
 ```
 
 The forward lifecycle is `watching → shortlisted → contacted → visited →
@@ -225,7 +270,25 @@ ceiling. It is written by `npm run tracker -- report --html`, is self-contained
 and offline (no network at runtime), states plainly that it is a snapshot
 holding private search data, and has no mutation path. Listings priced in a
 currency other than the profile's are kept in their own unranked group and out
-of the chart, because HomeOps never converts currencies.
+of the chart, because HomeOps never converts currencies. Pet policy is visible
+on every card and detail page and can be filtered as allowed, conditional, not
+allowed, or unknown. That filter combines with lifecycle and neighborhood and
+is restored from the URL hash. Unknown remains distinct from prohibited.
+
+`npm run tracker -- serve` starts a separate live view on
+`http://127.0.0.1:<assigned-port>/` and prints the exact URL. It uses an
+operating-system-assigned port by default; pass `--port <0-65535>` to select
+one. The server never accepts a host override and runs until interrupted. Each
+active listing has a confirmed Discard action with an optional reason. A
+successful discard records one canonical `decision_recorded` event and one
+terminal archive transition in a single locked atomic tracker write. Stale
+pages return a conflict instead of overwriting newer tracker activity.
+
+The localhost page is current at request time and can mutate only that discard
+operation. It uses a per-launch CSRF token, strict same-origin checks, closed
+JSON input, no-store responses, and no external runtime resources. It does not
+rewrite `reports/tracker.md` or `reports/tracker.html`; those remain explicit,
+portable snapshots and may be older until rebuilt.
 
 `reports/tracker.md` is a derived, one-row-per-listing table with lifecycle and
 availability state, location, price, evaluation status, score, coverage,
@@ -327,6 +390,10 @@ The shared runtime includes these zero-key network adapters:
   apartment or house rentals.
 - `buscando-casa`: bounded SSR card extraction from BuscandoCasa's apartment or
   house rental promotion pages, without opening details.
+- `zenith`: bounded SSR card extraction from Zenith category pages, without
+  opening details or retaining descriptions, images, addresses, or contacts.
+- `montevideo-estate`: bounded SSR card extraction from Montevideo Estate's
+  Montevideo rental apartment and house categories.
 
 Network sources are disabled until their source-specific terms have been
 reviewed and recorded. See `templates/config.example.yml` for configuration and

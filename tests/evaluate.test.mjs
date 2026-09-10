@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -7,6 +7,7 @@ import YAML from "yaml";
 import { runEvaluate } from "../scripts/evaluate.mjs";
 import { evaluateListing, validateProfileSemantics } from "../scripts/lib/evaluate.mjs";
 import { applyFreshness, normalizeListing } from "../scripts/lib/normalize.mjs";
+import { rollbackListingV2ToV1 } from "../scripts/lib/listing-migration.mjs";
 import { createListingValidator } from "../scripts/lib/validate.mjs";
 
 const FIXTURES = resolve("tests/fixtures");
@@ -112,6 +113,37 @@ test("evaluation reports link canonical and source evidence and preserve uncerta
   assert.equal(json.recommendation, "prioritize");
 });
 
+test("evaluation reports cannot follow an alias into canonical input", async () => {
+  const fixture = await setup();
+  const target = fixture.listings[0];
+  const timestamp = NOW.replace(/[:.]/g, "-");
+  const jsonPath = join(fixture.reportsDir, `evaluation-${target.id}-${timestamp}.json`);
+  await mkdir(fixture.reportsDir, { recursive: true });
+  await symlink(fixture.inventoryPath, jsonPath);
+  const before = await readFile(fixture.inventoryPath, "utf8");
+
+  await assert.rejects(runEvaluate({
+    profile: fixture.profilePath,
+    inventory: fixture.inventoryPath,
+    tracker: fixture.trackerPath,
+    listing: target.id,
+    reportsDir: fixture.reportsDir,
+    now: NOW
+  }), /Evaluation report output path is unsafe/);
+  assert.equal(await readFile(fixture.inventoryPath, "utf8"), before);
+});
+
+test("evaluate gives the migration command for a version 1 inventory", async () => {
+  const fixture = await setup();
+  await writeFile(fixture.inventoryPath, `${fixture.listings.map((listing) => JSON.stringify(rollbackListingV2ToV1(listing))).join("\n")}\n`);
+  await assert.rejects(runEvaluate({
+    profile: fixture.profilePath,
+    inventory: fixture.inventoryPath,
+    reportsDir: fixture.reportsDir,
+    now: NOW
+  }), /npm run migrate:listings -- up/);
+});
+
 test("currency mismatch and disallowed inferred evidence remain unknown", () => {
   const listing = normalizeListing({
     id: "currency",
@@ -139,6 +171,50 @@ test("currency mismatch and disallowed inferred evidence remain unknown", () => 
   assert.equal(evaluation.eligibility, "indeterminate");
   assert.match(evaluation.hard_filters[0].reason, /does not convert currencies/);
   assert.match(evaluation.hard_filters[1].reason, /inferred/);
+});
+
+test("pet policy preserves allowed, prohibited, conditional, unknown, and inferred semantics", () => {
+  const profile = {
+    schema_version: 1,
+    name: "Pets",
+    stale_after_days: 45,
+    hard_filters: [{ id: "pets", label: "Pets explicitly allowed", field: "property.features.pet_policy", operator: "equals", value: "allowed" }],
+    weighted_criteria: [{ id: "pets-weighted", label: "Pet friendly", field: "property.features.pet_policy", operator: "equals", value: "allowed", weight: 10 }],
+    recommendation: { visit_score: 50, prioritize_score: 100 }
+  };
+  const context = { now: NOW, profilePath: "profile.yml", inventoryPath: "listings.jsonl" };
+  const evaluatePolicy = (pet_policy) => evaluateListing(normalizeListing({
+    id: pet_policy,
+    pet_policy,
+    _home_ops_source: { provider: "test", retrieved_at: NOW }
+  }, REGION, NOW), profile, context);
+
+  const allowed = evaluatePolicy("allowed");
+  assert.equal(allowed.hard_filters[0].outcome, "pass");
+  assert.equal(allowed.score.criteria[0].outcome, "pass");
+  const notAllowed = evaluatePolicy("not_allowed");
+  assert.equal(notAllowed.hard_filters[0].outcome, "fail");
+  assert.equal(notAllowed.score.criteria[0].outcome, "fail");
+  const conditional = evaluatePolicy("conditional");
+  assert.equal(conditional.hard_filters[0].outcome, "unknown");
+  assert.equal(conditional.score.criteria[0].outcome, "unknown");
+  assert.match(conditional.hard_filters[0].reason, /unspecified conditions/);
+  assert.match(conditional.questions.join("\n"), /Pets explicitly allowed/);
+  const unknown = evaluatePolicy("unknown");
+  assert.equal(unknown.hard_filters[0].outcome, "unknown");
+  assert.equal(unknown.score.criteria[0].outcome, "unknown");
+
+  const inferred = normalizeListing({
+    id: "inferred", pet_policy: "allowed",
+    _home_ops_inferred_fields: ["property.features.pet_policy"],
+    _home_ops_source: { provider: "test", retrieved_at: NOW }
+  }, REGION, NOW);
+  assert.equal(evaluateListing(inferred, profile, context).hard_filters[0].outcome, "unknown");
+  profile.hard_filters[0].allow_inferred = true;
+  assert.equal(evaluateListing(inferred, profile, context).hard_filters[0].outcome, "pass");
+
+  profile.hard_filters[0].value = "sometimes";
+  assert.throws(() => validateProfileSemantics(profile), /canonical pet-policy values/);
 });
 
 test("location comparisons ignore accents without using fuzzy matching", () => {

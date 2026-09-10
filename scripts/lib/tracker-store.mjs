@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 async function content(path) {
@@ -9,6 +9,16 @@ async function content(path) {
   } catch (error) {
     if (error.code === "ENOENT") return "";
     throw error;
+  }
+}
+
+export async function trackerStoragePath(path) {
+  await mkdir(dirname(path), { recursive: true });
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return join(await realpath(dirname(path)), basename(path));
   }
 }
 
@@ -72,7 +82,7 @@ export async function writeTracker(path, records, expectedSource = null) {
   const temporary = `${path}.tmp-${process.pid}-${randomUUID()}`;
   const output = records.map((record) => JSON.stringify(record)).join("\n") + (records.length ? "\n" : "");
   try {
-    await writeFile(temporary, output, { encoding: "utf8", flag: "wx" });
+    await writeFile(temporary, output, { encoding: "utf8", flag: "wx", mode: 0o600 });
     await rename(temporary, path);
   } catch (error) {
     await rm(temporary, { force: true });

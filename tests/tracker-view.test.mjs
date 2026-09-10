@@ -9,7 +9,7 @@ import { normalizeListing } from "../scripts/lib/normalize.mjs";
 import { safeUrl } from "../scripts/lib/tracker-text.mjs";
 import {
   buildTrackerView, chartScale, describeFlag, describeMissing, escapeJson,
-  fitLabel, fitRank, rankListings, readCeiling, stateLabel
+  fitLabel, fitRank, petPolicyLabel, rankListings, readCeiling, renderTrackerView, stateLabel
 } from "../scripts/lib/tracker-view.mjs";
 import { runTracker, runTrackerReport } from "../scripts/tracker.mjs";
 
@@ -74,6 +74,10 @@ test("every recommendation and every tracker state maps to a label", () => {
   assert.deepEqual(
     ["prioritize", "visit", "monitor", "discard"].map(fitLabel),
     ["Great fit", "Worth a look", "Needs a closer look", "Skip"]
+  );
+  assert.deepEqual(
+    ["allowed", "conditional", "not_allowed", "unknown"].map(petPolicyLabel),
+    ["Pets allowed", "Pets allowed with conditions", "Pets not allowed", "Pet policy unknown"]
   );
   assert.deepEqual(["prioritize", "visit", "monitor", "discard"].map(fitRank), [3, 2, 1, 0]);
   assert.deepEqual(
@@ -227,7 +231,7 @@ test("a hostile title and a javascript: URL both come out inert", async () => {
     records: [{ listing_id: "x", state: "watching", availability: "unknown", updated_at: NOW, events: [{ id: "evt_0", type: "tracking_started", recorded_at: NOW, payload: {} }] }],
     listings: [{
       id: "x",
-      property: { title: "T", operation: "rent", property_type: "apartment", location: { neighborhood: "N", city: "C", address: null }, pricing: { price: 1, currency: "UYU", expenses: null, expenses_currency: null }, features: { bedrooms: 1, bathrooms: 1, area_total_m2: null, area_covered_m2: null, parking_spaces: null } },
+      property: { title: "T", operation: "rent", property_type: "apartment", location: { neighborhood: "N", city: "C", address: null }, pricing: { price: 1, currency: "UYU", expenses: null, expenses_currency: null }, features: { bedrooms: 1, bathrooms: 1, area_total_m2: null, area_covered_m2: null, parking_spaces: null, pet_policy: "unknown" } },
       source: { provider: "p", url: "javascript:alert(1)", external_id: null },
       duplicate: { group_id: null, confidence: "none", reasons: [] }
     }],
@@ -279,6 +283,52 @@ test("the view is read-only, private, and works without JavaScript", async () =>
   assert.match(html, /rel="noopener noreferrer"/);
   // Score, coverage and eligibility never reach the reader.
   assert.doesNotMatch(html, /coverage|eligibility|maximum_possible/i);
+  assert.doesNotMatch(html, /class="discard-form"|csrf_token|\/api\/listings\/|fetch\(/);
+});
+
+test("interactive rendering adds discard controls without weakening the static mode", async () => {
+  const fixture = await setup([
+    listingInput({ id: "one", url: "https://example.test/one", title: "One", neighborhood: "Cordón", price: 20000, area_total_m2: 50 })
+  ]);
+  const result = await runTrackerReport(reportOptions(fixture, { html: true, htmlOutput: fixture.htmlOutput }));
+  const staticHtml = await readFile(result.viewPath, "utf8");
+  const view = JSON.parse(/id="tracker-view">(.*?)<\/script>/s.exec(staticHtml)[1]);
+  const interactive = renderTrackerView(view, {
+    mode: "interactive",
+    csrfToken: "token<&",
+    nonce: "nonce-value",
+    initialListingId: fixture.listings[0].id
+  });
+
+  assert.match(interactive, /class="discard-form"/);
+  assert.match(interactive, /Discard and archive/);
+  assert.match(interactive, /permanently archives the tracker entry/);
+  assert.match(interactive, /name="expected_updated_at" value="2026-08-20T12:00:00\.000Z"/);
+  assert.match(interactive, /value="token&lt;&amp;"/);
+  assert.match(interactive, /fetch\("\/api\/listings\/"/);
+  assert.match(interactive, /nonce="nonce-value"/);
+  assert.match(interactive, new RegExp(`"initialListingId":"${fixture.listings[0].id}"`));
+  assert.doesNotMatch(staticHtml, /class="discard-form"|csrf_token|\/api\/listings\/|fetch\(/);
+
+  view.listings[0].state = "archived";
+  assert.doesNotMatch(renderTrackerView(view, { mode: "interactive", csrfToken: "token", nonce: "nonce" }), /class="discard-form"/);
+});
+
+test("pet policy is server-rendered and uses a closed combined hash filter", async () => {
+  const fixture = await setup([
+    listingInput({ id: "allowed", url: "https://example.test/allowed", title: "Allowed", neighborhood: "Cordón", price: 20000, area_total_m2: 50, pet_policy: "allowed" }),
+    listingInput({ id: "conditional", url: "https://example.test/conditional", title: "Conditional", neighborhood: "Pocitos", price: 21000, area_total_m2: 50, pet_policy: "conditional" }),
+    listingInput({ id: "no", url: "https://example.test/no", title: "No pets", neighborhood: "Cordón", price: 22000, area_total_m2: 50, pet_policy: "not_allowed" }),
+    listingInput({ id: "unknown", url: "https://example.test/unknown", title: "Unknown", neighborhood: "Pocitos", price: 23000, area_total_m2: 50 })
+  ]);
+  const result = await runTrackerReport(reportOptions(fixture, { html: true, htmlOutput: fixture.htmlOutput }));
+  const html = await readFile(result.viewPath, "utf8");
+  for (const label of ["Pets allowed", "Pets allowed with conditions", "Pets not allowed", "Pet policy unknown"]) assert.match(html, new RegExp(label));
+  for (const value of ["allowed", "conditional", "not_allowed", "unknown"]) assert.match(html, new RegExp(`data-pet-policy="${value}"`));
+  assert.match(html, /data-group="pet" data-value="all"/);
+  assert.match(html, /PET_POLICIES = \["all", "allowed", "conditional", "not_allowed", "unknown"\]/);
+  assert.match(html, /state\.pet !== "all" && node\.getAttribute\("data-pet-policy"\) !== state\.pet/);
+  assert.match(html, /query\.push\("pet=" \+ encodeURIComponent\(state\.pet\)\)/);
 });
 
 test("the html output cannot overwrite a canonical input, the profile, or the markdown report", async () => {

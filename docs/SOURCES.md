@@ -477,6 +477,53 @@ References:
 - https://www.buscandocasa.com/bc/0_promocion.asp?promo=1
 - https://www.buscandocasa.com/bc/0_promocion.asp?promo=2
 
+## Zenith Real Estate
+
+**Status:** Opt-in personal-use HTTP provider implemented and fixture-tested;
+not enabled and not live-accepted pending explicit user scope and acknowledgement.
+
+Research performed on 2026-08-31 found:
+
+- The public site is a single-agency Uruguay source focused on Punta del Este
+  and Maldonado. It publishes sale and rental category pages for apartments,
+  houses, chacras, campos, commercial premises, offices, and land.
+- Category pages are server-rendered HTML. Cards expose a stable detail URL,
+  title, category operation/type, asking price and currency, bedrooms, bathrooms,
+  and sometimes total area. Pagination uses the `pagina` query parameter.
+- Detail pages expose additional property facts but also contact forms, phone,
+  WhatsApp links, email, free-form descriptions, and third-party media. The
+  provider therefore never opens detail pages and excludes those fields.
+- `https://www.zenithrealestate.com.uy/robots.txt` and `/sitemap.xml` returned
+  HTTP 404 during this review. No terms-of-use or privacy policy page was found;
+  the homepage is used only as the required compliance reference, not as terms.
+- No login, CAPTCHA, `403`, `429`, or anti-bot resistance was encountered on the
+  public homepage, category page, or one representative detail page.
+
+Consequences:
+
+- The source is `absent`/undetermined terms, not explicitly permitted. It may be
+  enabled only for private personal use with `risk_acknowledged: true` and
+  `terms_absent_acknowledged: true`; commercial use and republication remain out
+  of scope.
+- `zenith` accepts only exact category paths on the configured host, scans at
+  most 25 cards over five pages, requests serially with five-second pacing, and
+  retries at most once.
+- Raw HTML caching is disabled. Retained fields are the card's external ID,
+  canonical URL, category-derived operation/type, title, price/currency,
+  bedrooms, bathrooms, area, and explicitly configured country/admin area.
+  City, address, publication date, parking, descriptions, images, and contact
+  data remain unknown or excluded.
+- Stop on authentication, access denial, rate limiting, CAPTCHA, or any other
+  resistance. Never route around those controls.
+
+References:
+
+- https://www.zenithrealestate.com.uy/
+- https://www.zenithrealestate.com.uy/apartamentos/en-venta/
+- https://www.zenithrealestate.com.uy/Apartamento/873
+- https://www.zenithrealestate.com.uy/robots.txt
+- https://www.zenithrealestate.com.uy/sitemap.xml
+
 ### Rejected Without Further Research
 
 - `uruguay.buscocasita.com`: `robots.txt` contains only named-bot `Disallow: /`
@@ -593,3 +640,78 @@ initial response. Portales del Uruguay is the sole current browser provider;
 Casasweb and BuscandoCasa use direct API/SSR HTTP instead. It will never be used
 to bypass authentication, CAPTCHA, rate limits, robots directives, or anti-bot
 controls.
+
+## Montevideo Estate
+
+**Status:** Opt-in personal-use HTTP provider implemented and fixture-tested;
+isolated live acceptance completed under user-supplied written authorization.
+
+Research performed on 2026-08-31 found:
+
+- `montevideo.estate` is a Montevideo-focused multi-agency portal with public
+  server-rendered sale and rental category pages. It exposes apartment and house
+  rental paths, district filters, stable listing URLs, prices, currencies,
+  bedrooms, bathrooms, and areas in the initial HTML.
+- The official terms at `https://montevideo.estate/info/termsofuse`, updated
+  2025-04-15, state under intellectual property: “Queda prohibida su
+  reproducción, distribución o explotación sin autorización escrita.” The
+  terms also identify portal databases and listing material as protected content.
+  A local canonical inventory necessarily retains reproduced source content. The
+  user has supplied written authorization covering this personal-use integration;
+  the authorization document is not stored in HomeOps.
+- The privacy policy at `https://montevideo.estate/info/privacy` states that the
+  operator collects information submitted through accounts, forms, and
+  communications. Listing pages and the footer expose contact forms, broker
+  information, and contact-bearing data, so those branches would require strict
+  exclusion even if the reuse issue were resolved.
+- `https://montevideo.estate/robots.txt` contains many named-agent blocks,
+  including named agents disallowed from `/`. Its wildcard group is `User-agent:
+  *` with `Disallow: /api*`; ordinary listing paths are not disallowed for the
+  wildcard group. No `home-ops` user-agent group is published.
+- Public HTML was retrievable without login, CAPTCHA, `403`, `429`, or other
+  resistance during this bounded review. This technical result is not evidence
+  of permission.
+
+Decision:
+
+- The source is eligible only for the authorized private personal-use scope. The
+  source-specific provider uses direct HTTP, not Playwright, and is limited to
+  exact rental category pages for apartments and houses.
+- Raw HTML caching is disabled. The provider retains only external ID, canonical
+  URL, category-derived operation/type, title, price/currency, district,
+  bedrooms, bathrooms, and area. Descriptions, images, addresses, broker data,
+  and contact data are excluded.
+- It scans at most 25 listings over three pages, serially with five-second
+  pacing, and retries at most once. Authentication, access denial, rate limits,
+  CAPTCHA, or other resistance remain mandatory stop conditions.
+- Written authorization must continue to cover automated access, local
+  retention, deletion, and this private scope. It is not general permission to
+  use or republish the portal.
+
+### Montevideo Estate Acceptance Evidence
+
+On 2026-08-31, with the user's written personal-use authorization, two isolated
+live scans used temporary inventory, report, provider-ledger, and cache paths.
+The apartment-rental and house-rental categories were each capped at two
+listings for acceptance.
+
+- The first pass created four records total; the second pass reported `0 new,
+  0 updated, 4 unchanged` with stable IDs and unchanged records.
+- Each source made one serial HTTP request per pass, with zero retries, zero
+  browser navigations, and zero cache hits. Raw HTML caching was disabled.
+- The sanitized inventory retained no descriptions, images, addresses, broker
+  details, phone numbers, email addresses, or contact links. Missing values
+  remained unknown.
+- The active private configuration now enables both rental categories at the
+  requested cap of 25 listings and three pages per category, subject to the
+  same five-second pacing and mandatory stop conditions.
+
+References:
+
+- https://montevideo.estate/
+- https://montevideo.estate/es/montevideo/alquiler/apartamentos
+- https://montevideo.estate/es/montevideo/alquiler/casas
+- https://montevideo.estate/es/montevideo/alquiler-casa-carrasco-amplia-100220
+- https://montevideo.estate/info/privacy
+- https://montevideo.estate/info/termsofuse
+- https://montevideo.estate/robots.txt

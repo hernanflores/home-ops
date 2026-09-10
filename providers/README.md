@@ -65,6 +65,12 @@ rate limiting, retries, secret redaction, and diagnostics remain consistent.
 - `buscando-casa`: opt-in personal-use extraction from the two public SSR
   "Últimos 40 ingresos" rental pages. It retains leaf-card facts only, opens no
   detail or contact page, and does not cache raw HTML.
+- `zenith`: opt-in personal-use extraction from Zenith category-page cards. It
+  requests only exact sale/rent category paths, retains property facts only, and
+  does not cache raw HTML or open detail/contact pages.
+- `montevideo-estate`: opt-in personal-use extraction from Montevideo Estate
+  rental category cards. It requests only exact apartment/house category paths,
+  retains sanitized card facts, and does not cache raw HTML or open details.
 
 Files beginning with `_` implement the shared registry, contract, HTTP/browser
 transports, runner, and error taxonomy and are never loaded as providers.

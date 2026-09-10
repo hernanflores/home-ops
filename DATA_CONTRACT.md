@@ -28,7 +28,10 @@ The following paths contain versioned behavior and may be updated:
 ## Canonical and derived data
 
 `data/listings.jsonl` is the canonical source inventory. Each line is one
-validated listing record. `data/tracker.jsonl` is the canonical user lifecycle
+validated schema-version-2 listing record. Version 2 requires
+`property.features.pet_policy` (`allowed`, `not_allowed`, `conditional`, or
+`unknown`) with field provenance; silence remains `unknown`. `data/tracker.jsonl`
+is the canonical user lifecycle
 tracker; each line is one validated event-backed aggregate referencing a
 listing ID. `data/market-observations.jsonl` is the canonical immutable market
 evidence ledger. Each line is one explicitly typed asking-price or verified
@@ -41,6 +44,20 @@ listings remain separate records and are grouped rather than silently merged.
 Tracker records preserve state, availability, notes, questions, visits and
 decisions as immutable events. Source price changes remain in listing history
 and are not duplicated into tracker data.
+
+Existing schema-version-1 inventories are changed only by an explicit,
+reversible migration. The commands atomically replace the selected inventory:
+
+```bash
+npm run migrate:listings -- up
+npm run migrate:listings -- down
+```
+
+Use `--inventory <path>` after `up` or `down` for a non-default inventory. The
+forward migration adds an unknown pet policy and its unknown provenance; the
+rollback removes only those version-2 additions. Scan and evaluation refuse a
+version-1 inventory and print the forward migration instruction rather than
+rewriting private data implicitly.
 
 Market synchronization snapshots valuation-relevant listing fields as
 `listing_ask` observations. An unchanged snapshot is idempotent; a changed

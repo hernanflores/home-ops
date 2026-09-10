@@ -61,6 +61,7 @@
         "property.features.area_total_m2",
         "property.features.area_covered_m2",
         "property.features.parking_spaces",
+        "property.features.pet_policy",
         "freshness.state"
       ]
     },
