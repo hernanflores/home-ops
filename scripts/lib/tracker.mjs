@@ -173,3 +173,41 @@ export function discardTrackedListing(records, listingId, options = {}) {
     events: [decision, transition]
   };
 }
+
+export function removeTrackedListing(records, listingId, options = {}) {
+  const byId = new Map(records.map((record) => [record.listing_id, record]));
+  const record = byId.get(listingId);
+  if (!record) throw new TrackerNotFoundError(`Listing is not tracked: ${listingId}`);
+  if (record.state === "archived" && record.availability === "removed") {
+    return { records, record, changed: false, events: [] };
+  }
+
+  const recordedAt = nextTimestamp(options.now, record.updated_at);
+  const events = [];
+  let updated = { ...record, events: [...record.events] };
+  if (record.availability !== "removed") {
+    events.push(event(listingId, "availability_changed", recordedAt, {
+      from: record.availability, to: "removed"
+    }));
+  }
+  if (record.state !== "archived") {
+    events.push(event(listingId, "state_changed", recordedAt, {
+      from: record.state, to: "archived"
+    }));
+  }
+  updated = {
+    ...updated,
+    state: "archived",
+    availability: "removed",
+    updated_at: recordedAt,
+    events: [...updated.events, ...events]
+  };
+  replayTrackerRecord(updated);
+  byId.set(listingId, updated);
+  return {
+    records: [...byId.values()].sort((left, right) => left.listing_id.localeCompare(right.listing_id)),
+    record: updated,
+    changed: true,
+    events
+  };
+}

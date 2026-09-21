@@ -29,6 +29,11 @@ evaluation and default tracker outputs follow `--reports-dir` or
 phase details and resume command printed by the script. Do not imply that
 canonical or derived files were rolled back.
 
+During this integrated refresh, an actively tracked listing that is absent from
+every successfully completed source for its provider is marked `removed` and
+archived. Failed sources do not trigger removals. This is an explicit
+source-absence policy; it does not claim that a sale or lease was completed.
+
 Do not scan a portal without a current source-specific terms and robots review.
 Use `modes/add-source.md` to onboard a new portal. Personal-use automation with
 unspecified, ambiguous, or absent terms requires an explicit classification,

@@ -323,7 +323,7 @@ zero retries, and no contact data retained. The offline suite passed 147 tests.
 
 ## Milestone 8: Integrated Review Workflow
 
-**Status:** In progress
+**Status:** Completed
 
 Improve the local review loop with canonical pet-policy evidence, bounded
 provider fact enrichment, one-command scan postprocessing, and an interactive
@@ -334,7 +334,7 @@ in the linked plans.
 
 - [x] Implement the canonical pet-policy migration, profile criterion, and
       tracker filters in [the pet policy plan](plans/pet-policy-filter.md).
-- [ ] Extract area and pet facts through source-specific, privacy-preserving
+- [x] Extract area and pet facts through source-specific, privacy-preserving
       adapters in [the provider enrichment plan](plans/provider-fact-enrichment.md).
 - [x] Add an opt-in one-pass scan, evaluation, tracker synchronization, and view
       pipeline in [the integrated scan plan](plans/scan-evaluate-track-pipeline.md).
@@ -346,14 +346,14 @@ in the linked plans.
 - [x] Pet permission is canonical, provenance-backed, migration-safe, and
       deterministically filterable without treating unknown or conditional data
       as an explicit match.
-- [ ] Provider enrichment retains only approved normalized facts, preserves area
+- [x] Provider enrichment retains only approved normalized facts, preserves area
       semantics, and does not retain contact-bearing source prose or raw pages.
 - [x] One opt-in scan command evaluates each listing once, synchronizes the
       tracker additively, and produces both tracker views with explicit phase
       failure reporting.
 - [x] A localhost tracker discard records a decision and terminal archive in one
       locked atomic write while the static HTML view remains read-only.
-- [ ] Offline tests, migration tests, source documentation, architecture
+- [x] Offline tests, migration tests, source documentation, architecture
       documentation, and bounded live acceptance evidence required by the plans
       are complete.
 
@@ -376,6 +376,15 @@ Tests cover opt-out behavior, custom paths, one timestamp, one evaluation per
 listing, unchanged rescans, discard exclusion, partial and total provider
 failure, unsafe preflight aliases, CLI validation, and committed-state failure
 reporting. The 172-test offline suite passed.
+
+Provider enrichment acceptance evidence: on 2026-09-18 two isolated bounded
+PROP scans of two retained apartment listings each made one category request and
+two uncached detail requests. The first created two records; the second kept
+both unchanged. Both runs had zero retries and zero cache hits, the cache held
+only rate-limit state, and artifact audits found no contact data or raw page
+content. The sampled detail pages yielded one reported `not_allowed` pet policy;
+the other policy and both area values remained unknown when no accepted fact was
+available.
 
 ## Cross-Cutting Backlog
 

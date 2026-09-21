@@ -324,6 +324,22 @@ export async function runScan(options = {}) {
   }
 
   const successful = diagnostics.filter((diagnostic) => diagnostic.status === "success");
+  const sourceStatuses = new Map();
+  for (let index = 0; index < sources.length; index += 1) {
+    const source = sources[index];
+    const id = String(source.id ?? source.provider ?? `${source.type ?? "source"}-${index + 1}`);
+    const key = source.provider ?? source.id ?? source.type;
+    const diagnostic = diagnostics.find((entry) => entry.id === id);
+    if (!sourceStatuses.has(key)) sourceStatuses.set(key, []);
+    sourceStatuses.get(key).push(diagnostic?.status ?? "failed");
+  }
+  const successfulProviders = new Set([...sourceStatuses.entries()]
+    .filter(([, statuses]) => statuses.length > 0 && statuses.every((status) => status === "success"))
+    .map(([key]) => key));
+  const incomingIds = new Set(normalized.map((listing) => listing.id));
+  const absentListingIds = existing
+    .filter((listing) => successfulProviders.has(listing.source.provider) && !incomingIds.has(listing.id))
+    .map((listing) => listing.id);
   try {
     await appendProviderRuns(providerRunsPath, now, diagnostics);
   } catch (error) {
@@ -409,7 +425,7 @@ export async function runScan(options = {}) {
   try {
     trackerSync = await syncTrackerEvaluations({
       trackerPath: pipeline.trackerPath, inventoryPath, profilePath: pipeline.profilePath,
-      listings, evaluations, now
+      listings, evaluations, now, absentListingIds
     });
     phases.tracker_sync = "success";
   } catch (error) {
@@ -449,7 +465,8 @@ export async function runScan(options = {}) {
       evaluate: { count: evaluations.length, reportPaths },
       tracker_sync: {
         trackerPath: trackerSync.trackerPath, added: trackerSync.added,
-        candidates: trackerSync.candidates, count: trackerSync.records.length, changed: trackerSync.changed
+        removed: trackerSync.removed, candidates: trackerSync.candidates,
+        count: trackerSync.records.length, changed: trackerSync.changed
       },
       tracker_report: { reportPath: trackerReport.reportPath, viewPath: trackerReport.viewPath }
     },
@@ -472,7 +489,7 @@ async function main() {
   process.stdout.write(`Inventory: ${result.inventoryPath}\nReport: ${result.reportPath}\n`);
   if (result.phases.evaluate === "success") {
     process.stdout.write(`Evaluated: ${result.evaluations.length}\n`);
-    process.stdout.write(`Tracker sync: ${result.trackerSync.added.length} added, ${result.trackerSync.records.length} tracked.\n`);
+    process.stdout.write(`Tracker sync: ${result.trackerSync.added.length} added, ${result.trackerSync.removed.length} removed, ${result.trackerSync.records.length} tracked.\n`);
     process.stdout.write(`Tracker report: ${result.trackerReport.reportPath}\nTracker view: ${result.trackerReport.viewPath}\n`);
   }
 }

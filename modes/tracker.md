@@ -67,7 +67,10 @@ then `archived`. `watching` may move directly to `contacted`; any active state
 may move to `archived`. Archive is terminal. Availability is independent and
 manual: `unknown`, `available`, `reserved`, `unavailable`, or `removed`.
 Synchronization only adds missing records. It never changes or archives an
-existing tracker record when a later evaluation recommends `discard`.
+existing tracker record when a later evaluation recommends `discard`. The
+integrated scan pipeline additionally marks active records `removed` and
+archives them when every configured source for their provider succeeds but no
+longer returns them; failed or partial providers do not trigger this change.
 
 The localhost Discard action requires explicit user confirmation. It records a
 `discard` decision and transition to `archived` together under the tracker lock.

@@ -1,5 +1,5 @@
 import { parse, parseFragment } from "parse5";
-import { ProviderConfigError, ProviderParseError } from "./_errors.mjs";
+import { ProviderAccessError, ProviderAuthError, ProviderConfigError, ProviderParseError, ProviderRateLimitError, sanitizeErrorMessage } from "./_errors.mjs";
 import { assertPublicHttpsUrl } from "./_http.mjs";
 import { validateCompliance } from "./_compliance.mjs";
 
@@ -52,6 +52,85 @@ function textOf(node) {
 
 function normalized(value) {
   return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+function parsePositiveNumber(value) {
+  const text = String(value ?? "").trim();
+  if (!/^\d{1,3}(?:[.]\d{3})*(?:,\d+)?$|^\d+(?:[.,]\d+)?$/.test(text)) return null;
+  const number = Number(text.includes(",") ? text.replaceAll(".", "").replace(",", ".") : text.replace(/\.(?=\d{3}(?:\D|$))/g, ""));
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+
+const TOTAL_AREA = /(?:superficie|area|metros?)\s*(?:total|total\s*construida|total\s*de\s*la\s*propiedad)|total\s*(?:de\s*)?(?:superficie|area|metros?)/;
+const COVERED_AREA = /(?:superficie|area|metros?)\s*(?:cubierta|cubiertos?|construida|construidos?|interior|edificada|edificados?)/;
+const EXCLUDED_AREA = /(?:lote|terreno|parcela|terraza|balcon|patio|jardin|comun|amenidad)/;
+const AREA_VALUE = /(\d{1,3}(?:[.]\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:m2|m²|metros?\s*cuadrados?)/;
+
+export function parsePropAreaFacts(value) {
+  const text = normalized(value).replace(/\s+/g, " ").trim();
+  if (!text || /\d[\d.,]*\s*[-–]\s*\d/.test(text) || EXCLUDED_AREA.test(text) || (TOTAL_AREA.test(text) && COVERED_AREA.test(text))) {
+    return { area_total_m2: null, area_covered_m2: null, evidence: null };
+  }
+  const match = text.match(AREA_VALUE);
+  if (!match) return { area_total_m2: null, area_covered_m2: null, evidence: null };
+  const number = parsePositiveNumber(match[1]);
+  if (number === null) return { area_total_m2: null, area_covered_m2: null, evidence: null };
+  const label = text.replace(AREA_VALUE, "").replace(/[:|-]+/g, " ").replace(/\s+/g, " ").trim();
+  const fact = { source_label: label.slice(0, 80), value_m2: number };
+  if (TOTAL_AREA.test(text) && !COVERED_AREA.test(text)) return { area_total_m2: number, area_covered_m2: null, evidence: fact };
+  if (COVERED_AREA.test(text) && !TOTAL_AREA.test(text)) return { area_total_m2: null, area_covered_m2: number, evidence: fact };
+  return { area_total_m2: null, area_covered_m2: null, evidence: null };
+}
+
+const PET_NEGATIVE = /(?:no\s*(?:se\s*)?admit(?:en|e)?|no\s*(?:se\s*)?acept(?:an|a)?|prohibid(?:o|a)s?|sin\s*mascotas?|mascotas?\s*(?:no|prohibid))/;
+const PET_CONDITIONAL = /(?:sujeto\s*a\s*aprobacion|previa\s*aprobacion|consultar\s*(?:por|condiciones)|con\s*condiciones|segun\s*(?:tamano|raza|especie)|deposito\s*por\s*mascotas?|reglamento\s*del\s*edificio)/;
+const PET_POSITIVE = /(?:se\s*admit(?:en|e)|se\s*acept(?:an|a)|admite[n]?\s*mascotas?|acepta[n]?\s*mascotas?|pet[s]?\s*allowed|pets?\s*permitted)/;
+
+export function parsePropPetPolicy(value) {
+  const text = normalized(value).replace(/\s+/g, " ").trim();
+  if (!text || !/\b(?:mascota|mascotas|pet|pets)\b/.test(text)) return { pet_policy: "unknown", evidence: null };
+  const negative = PET_NEGATIVE.test(text);
+  const conditional = PET_CONDITIONAL.test(text);
+  const positive = PET_POSITIVE.test(text.replace(PET_NEGATIVE, ""));
+  const matches = [negative ? "not_allowed" : null, conditional ? "conditional" : null, positive ? "allowed" : null].filter(Boolean);
+  const policy = new Set(matches).size === 1 ? matches[0] : "unknown";
+  return { pet_policy: policy, evidence: policy === "unknown" ? null : { source_label: text.slice(0, 80) } };
+}
+
+function detailFactTexts(document) {
+  const candidates = collect(document, (node) => {
+    const text = textOf(node);
+    const nodeChildren = children(node);
+    const leaf = nodeChildren.every((child) => child.nodeName === "#text");
+    const elementChildren = nodeChildren.filter((child) => child.nodeName !== "#text");
+    const simpleRow = elementChildren.length <= 2 && elementChildren.length > 0
+      && elementChildren
+        .every((child) => children(child).every((grandchild) => grandchild.nodeName === "#text"));
+    return text && text.length <= 160 && (leaf || simpleRow)
+      && (AREA_VALUE.test(normalized(text)) || /\b(?:superficie|area|metros?|mascotas?|pets?)\b/i.test(text));
+  });
+  return [...new Set(candidates.map(textOf).filter(Boolean))];
+}
+
+export function parsePropDetail(html) {
+  const document = parse(html);
+  const areaFacts = detailFactTexts(document).map(parsePropAreaFacts).filter((fact) => fact.evidence);
+  const petFacts = detailFactTexts(document).map(parsePropPetPolicy).filter((fact) => fact.evidence);
+  const areas = [...new Map(areaFacts.map((fact) => [JSON.stringify(fact.evidence), fact])).values()];
+  const pets = [...new Map(petFacts.map((fact) => [JSON.stringify(fact.evidence), fact])).values()];
+  const total = new Set(areas.map((fact) => fact.area_total_m2).filter((value) => value !== null));
+  const covered = new Set(areas.map((fact) => fact.area_covered_m2).filter((value) => value !== null));
+  const policies = new Set(pets.map((fact) => fact.pet_policy));
+  const evidence = (items) => items.length === 0 ? null : items.length === 1 ? items[0].evidence : items.map((fact) => fact.evidence);
+  return {
+    area_total_m2: total.size === 1 ? [...total][0] : null,
+    area_covered_m2: covered.size === 1 ? [...covered][0] : null,
+    pet_policy: policies.size === 1 ? [...policies][0] : "unknown",
+    _provider_facts: {
+      area: evidence(areas),
+      pet_policy: evidence(pets)
+    }
+  };
 }
 
 function propUrl(value, kind) {
@@ -145,12 +224,12 @@ export function parsePropCategory(html, source, now, categoryUrl) {
     listings.push({
       external_id: externalId,
       url: listingUrl.href,
-      // Card markup carries no publication date.
+       // Card markup carries no publication date or enrichment facts.
       published_at: null,
       operation,
       property_type: propertyType,
       title,
-      // Card markup carries no description, and detail pages are not requested.
+       // Free-form descriptions are never retained.
       description: null,
       country_code: source.defaults?.country_code ?? null,
       admin_area: locationParts.at(-1) ?? null,
@@ -175,7 +254,10 @@ export function parsePropCategory(html, source, now, categoryUrl) {
         neighborhood: locationParts.length > 1 ? locationParts[0] : null,
         bedrooms: features.bedrooms ?? null,
         bathrooms: features.bathrooms ?? null,
-        parking_spaces: features.parking_spaces ?? null
+         parking_spaces: features.parking_spaces ?? null,
+         area_total_m2: null,
+         area_covered_m2: null,
+         pet_policy: "unknown"
       },
       // Operation and property type come from the requested category filter
       // rather than from the listing card itself.
@@ -231,7 +313,7 @@ export default {
     for (let page = 1; page <= maxPages && listings.length < maxListings; page += 1) {
       const pageUrl = new URL(base.href);
       if (page > 1) pageUrl.searchParams.set("page", String(page));
-      const html = await context.fetchText(propUrl(pageUrl.href, "category").href, { accept: "text/html" });
+      const html = await context.fetchText(propUrl(pageUrl.href, "category").href, { accept: "text/html", cache: false });
       const parsed = parsePropCategory(html, source, context.now, pageUrl.href);
       for (const listing of parsed) {
         if (seen.has(listing.external_id) || listings.length >= maxListings) continue;
@@ -240,6 +322,31 @@ export default {
       }
       if (parsed.length === 0) break;
     }
-    return { listings };
+    const warnings = [];
+    for (const listing of listings) {
+      try {
+        const detailHtml = await context.fetchText(listing.url, { accept: "text/html", cache: false });
+        const facts = parsePropDetail(detailHtml);
+        if (facts.area_total_m2 !== null) {
+          listing.area_total_m2 = facts.area_total_m2;
+          listing._provider_payload.area_total_m2 = facts.area_total_m2;
+        }
+        if (facts.area_covered_m2 !== null) {
+          listing.area_covered_m2 = facts.area_covered_m2;
+          listing._provider_payload.area_covered_m2 = facts.area_covered_m2;
+        }
+        if (facts.pet_policy !== "unknown") {
+          listing.pet_policy = facts.pet_policy;
+          listing._provider_payload.pet_policy = facts.pet_policy;
+        }
+        if (facts._provider_facts.area || facts._provider_facts.pet_policy) {
+          listing._provider_payload.enrichment = facts._provider_facts;
+        }
+      } catch (error) {
+        if ([ProviderAccessError, ProviderAuthError, ProviderRateLimitError].some((type) => error instanceof type)) throw error;
+        warnings.push(`Skipped detail enrichment for ${listing.external_id}: ${sanitizeErrorMessage(error.message)}`);
+      }
+    }
+    return { listings, warnings };
   }
 };

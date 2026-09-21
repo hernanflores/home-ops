@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import prop, { parsePropCategory, parsePropPrice } from "../../providers/prop.mjs";
+import { ProviderAccessError, ProviderParseError } from "../../providers/_errors.mjs";
+import prop, { parsePropCategory, parsePropDetail, parsePropPetPolicy, parsePropAreaFacts, parsePropPrice } from "../../providers/prop.mjs";
 
 const SOURCE = {
   id: "prop-apartments-rent-montevideo",
@@ -68,6 +69,13 @@ function page(cards) {
   </body></html>`;
 }
 
+function detail({ area = "Superficie total: 52 m²", pets = "Se aceptan mascotas" } = {}) {
+  return `<!doctype html><html><body><main>
+    <div class="property-fact">${area}</div><div class="property-fact">${pets}</div>
+    <p>Contacto: +598 99 123 456 agent@example.com</p>
+  </main></body></html>`;
+}
+
 test("PROP maps card fields and marks category-derived taxonomy as inferred", () => {
   const [listing] = parsePropCategory(page([card("p002812")]), SOURCE, "2026-08-20T04:00:00.000Z", CATEGORY);
   assert.equal(listing.external_id, "P002812");
@@ -115,6 +123,38 @@ test("PROP parses Uruguayan price formatting and rejects unusable prices", () =>
   assert.deepEqual(parsePropPrice("U$S 1.250.000"), { price: 1250000, currency: "USD" });
   assert.deepEqual(parsePropPrice("Consultar"), { price: null, currency: null });
   assert.deepEqual(parsePropPrice(""), { price: null, currency: null });
+});
+
+test("PROP parses only unambiguous labeled area facts", () => {
+  assert.deepEqual(parsePropAreaFacts("Superficie total: 52 m²"), {
+    area_total_m2: 52, area_covered_m2: null, evidence: { source_label: "superficie total", value_m2: 52 }
+  });
+  assert.equal(parsePropAreaFacts("Superficie cubierta: 44 m2").area_covered_m2, 44);
+  assert.equal(parsePropAreaFacts("Terreno: 300 m2").area_total_m2, null);
+  assert.equal(parsePropAreaFacts("52 m2").area_total_m2, null);
+  assert.equal(parsePropAreaFacts("Superficie total: 40-50 m2").area_total_m2, null);
+});
+
+test("PROP parses bounded pet policy meanings and rejects keyword-only text", () => {
+  assert.equal(parsePropPetPolicy("Se aceptan mascotas").pet_policy, "allowed");
+  assert.equal(parsePropPetPolicy("No se admiten mascotas").pet_policy, "not_allowed");
+  assert.equal(parsePropPetPolicy("Mascotas sujeto a aprobación").pet_policy, "conditional");
+  assert.equal(parsePropPetPolicy("Mascotas").pet_policy, "unknown");
+  assert.equal(parsePropPetPolicy("Se aceptan mascotas. No se admiten mascotas").pet_policy, "unknown");
+});
+
+test("PROP detail parser retains normalized facts and no page prose", () => {
+  assert.deepEqual(parsePropDetail(detail()), {
+    area_total_m2: 52,
+    area_covered_m2: null,
+    pet_policy: "allowed",
+    _provider_facts: {
+      area: { source_label: "superficie total", value_m2: 52 },
+      pet_policy: { source_label: "se aceptan mascotas" }
+    }
+  });
+  assert.doesNotMatch(JSON.stringify(parsePropDetail(detail())), /agent@example|99 123/);
+  assert.equal(parsePropDetail("<div><span>Superficie cubierta</span><span>44 m²</span></div>").area_covered_m2, 44);
 });
 
 test("PROP keeps hidden prices and missing addresses unknown instead of guessing", () => {
@@ -168,9 +208,10 @@ test("PROP paginates serially, caps listings, and drops repeated cards", async (
   const requests = [];
   const result = await prop.fetch({ ...SOURCE, max_listings: 3, max_pages: 3 }, {
     now: "2026-08-20T04:00:00.000Z",
-    async fetchText(url, options) {
-      requests.push({ url, options });
-      return requests.length === 1
+     async fetchText(url, options) {
+       requests.push({ url, options });
+       if (!url.includes("/propiedades/alquilar/")) return detail();
+       return requests.length === 1
         ? page([card("p000100"), card("p000101")])
         : page([card("p000101"), card("p000102")]);
     }
@@ -178,8 +219,39 @@ test("PROP paginates serially, caps listings, and drops repeated cards", async (
   assert.deepEqual(result.listings.map((item) => item.external_id), ["P000100", "P000101", "P000102"]);
   assert.deepEqual(requests.map((item) => item.url), [
     "https://prop.com.uy/propiedades/alquilar/apartamento",
-    "https://prop.com.uy/propiedades/alquilar/apartamento?page=2"
+    "https://prop.com.uy/propiedades/alquilar/apartamento?page=2",
+    "https://prop.com.uy/propiedades/alquiler-monoambiente-centro-p000100",
+    "https://prop.com.uy/propiedades/alquiler-monoambiente-centro-p000101",
+    "https://prop.com.uy/propiedades/alquiler-monoambiente-centro-p000102"
   ]);
+  assert.ok(requests.every((item) => item.options.cache === false));
+});
+
+test("PROP isolates one malformed detail page and keeps the card", async () => {
+  const result = await prop.fetch(SOURCE, {
+    now: "2026-08-20T04:00:00.000Z",
+    async fetchText(url) {
+      if (url.includes("/propiedades/alquilar/")) return page([card("p000200")]);
+      throw new ProviderParseError("detail facts changed");
+    }
+  });
+  assert.equal(result.listings.length, 1);
+  assert.equal(result.listings[0].external_id, "P000200");
+  assert.match(result.warnings[0], /P000200/);
+  assert.doesNotMatch(result.warnings[0], /<|>/);
+});
+
+test("PROP stops on detail-page access resistance", async () => {
+  await assert.rejects(
+    prop.fetch(SOURCE, {
+      now: "2026-08-20T04:00:00.000Z",
+      async fetchText(url) {
+        if (url.includes("/propiedades/alquilar/")) return page([card("p000201")]);
+        throw new ProviderAccessError("HTTP 403 Forbidden");
+      }
+    }),
+    /HTTP 403/
+  );
 });
 
 test("PROP requires acknowledgement of both personal use and absent terms", async () => {

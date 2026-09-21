@@ -330,6 +330,7 @@ export function buildTrackerView({
       bedrooms: features.bedrooms,
       bathrooms: features.bathrooms,
       area: features.area_total_m2,
+      coveredArea: features.area_covered_m2,
       parking: features.parking_spaces,
       petPolicy: features.pet_policy ?? "unknown",
       petPolicyLabel: petPolicyLabel(features.pet_policy),
@@ -467,7 +468,9 @@ function factsLine(item) {
   return [
     item.bedrooms === null ? "bedrooms not listed" : item.bedrooms === 0 ? "studio" : `${item.bedrooms} bed`,
     item.bathrooms === null ? "bathrooms not listed" : `${item.bathrooms} bath`,
-    item.area === null ? "size not listed" : `${formatNumber(item.area)} m²`,
+    item.area === null
+      ? item.coveredArea === null ? "size not listed" : `${formatNumber(item.coveredArea)} m² covered`
+      : `${formatNumber(item.area)} m²${item.coveredArea === null ? "" : ` (${formatNumber(item.coveredArea)} m² covered)`}`,
     item.parking === null ? "parking not listed" : item.parking > 0 ? "parking" : "no parking",
     item.petPolicyLabel
   ].join(" · ");

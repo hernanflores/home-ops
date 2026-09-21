@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { evaluateListing, validateProfileSemantics } from "./evaluate.mjs";
 import { evaluationReportPaths, writeEvaluationReports } from "./evaluation-report.mjs";
-import { applyTrackerAction, assertTrackerIntegrity } from "./tracker.mjs";
+import { applyTrackerAction, assertTrackerIntegrity, removeTrackedListing } from "./tracker.mjs";
 import { renderTrackerReport, writeTrackerReport } from "./tracker-report.mjs";
 import { buildTrackerView, readCeiling, renderTrackerView, writeTrackerView } from "./tracker-view.mjs";
 import { readTracker, trackerStoragePath, withTrackerLock, writeTracker } from "./tracker-store.mjs";
@@ -55,7 +55,7 @@ export async function writeEvaluationSet(directory, evaluations, { protectedPath
   return reportPaths;
 }
 
-export async function syncTrackerEvaluations({ trackerPath, inventoryPath, profilePath, listings, evaluations, now }) {
+export async function syncTrackerEvaluations({ trackerPath, inventoryPath, profilePath, listings, evaluations, now, absentListingIds = [] }) {
   const storagePath = await trackerStoragePath(trackerPath);
   let committed = false;
   try {
@@ -66,6 +66,7 @@ export async function syncTrackerEvaluations({ trackerPath, inventoryPath, profi
       const tracked = new Set(current.records.map((record) => record.listing_id));
       const candidates = evaluations.filter((evaluation) => evaluation.recommendation !== "discard");
       const added = [];
+      const removed = [];
       let records = current.records;
       for (const evaluation of candidates) {
         if (tracked.has(evaluation.listing.id)) continue;
@@ -73,9 +74,16 @@ export async function syncTrackerEvaluations({ trackerPath, inventoryPath, profi
         tracked.add(evaluation.listing.id);
         added.push(evaluation.listing.id);
       }
+      for (const listingId of absentListingIds) {
+        const record = records.find((candidate) => candidate.listing_id === listingId);
+        if (!record || record.state === "archived") continue;
+        const result = removeTrackedListing(records, listingId, { now });
+        records = result.records;
+        if (result.changed) removed.push(listingId);
+      }
       records.forEach(validateTracker);
       assertTrackerIntegrity(records, listings);
-      if (added.length) {
+      if (added.length || removed.length) {
         await writeTracker(storagePath, records, current.source);
         committed = true;
       }
@@ -88,7 +96,8 @@ export async function syncTrackerEvaluations({ trackerPath, inventoryPath, profi
         evaluations,
         candidates: candidates.map((evaluation) => evaluation.listing.id),
         added,
-        changed: added.length > 0
+        removed,
+        changed: added.length > 0 || removed.length > 0
       };
     });
   } catch (error) {

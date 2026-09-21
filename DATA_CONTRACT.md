@@ -64,9 +64,11 @@ Market synchronization snapshots valuation-relevant listing fields as
 snapshot creates a new observation without deleting prior evidence. Closed-sale
 observations require an explicit evidence type and verification reference. A
 listing becoming unavailable, removed, archived, or absent from a bounded scan
-is never evidence of a completed transaction. Valuation reads the evidence
-ledger without modifying it; synchronization and imports are separate explicit
-commands.
+is never evidence of a completed transaction. The integrated scan may record
+source absence as a tracker `removed` state when all configured sources for
+that provider succeed; this is a lifecycle cleanup signal, not a sale or lease
+conclusion. Valuation reads the evidence ledger without modifying it;
+synchronization and imports are separate explicit commands.
 
 Network providers may additionally write:
 

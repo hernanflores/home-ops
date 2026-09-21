@@ -69,8 +69,8 @@ sources:
 
   # PROP is a single Montevideo agency. It publishes a privacy policy but no
   # terms of use, so its reuse scope is undetermined. Enable it only for
-  # private personal use, and acknowledge that explicitly. Only category pages
-  # are requested; listing detail pages are never fetched.
+  # private personal use, and acknowledge that explicitly. Retained cards may
+  # receive one uncached detail request for bounded area and pet facts.
   # - id: prop-apartments-rent-montevideo
   #   type: prop
   #   url: https://prop.com.uy/propiedades/alquilar/apartamento

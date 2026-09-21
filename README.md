@@ -134,8 +134,10 @@ This scans configured sources, evaluates every listing in the complete
 post-scan canonical inventory once, writes the per-listing evaluation reports,
 additively synchronizes non-discarded untracked listings, and rebuilds both
 `reports/tracker.md` and `reports/tracker.html`. Existing tracker lifecycle
-states are never replaced by evaluation recommendations. The profile defaults
-to `config/profile.yml`, and every phase uses one timestamp.
+states are never replaced by evaluation recommendations. Active tracked listings
+absent from every successful source for their provider are marked `removed` and
+archived; failed or partial providers do not trigger this cleanup. The profile
+defaults to `config/profile.yml`, and every phase uses one timestamp.
 
 Use `--profile <path>`, `--tracker <path>`, `--tracker-output <path>`, and
 `--tracker-html-output <path>` for pipeline-specific paths. Evaluation reports
@@ -382,7 +384,8 @@ The shared runtime includes these zero-key network adapters:
 - `infocasas`: bounded, opt-in personal-use extraction from one declared
   InfoCasas listing sitemap.
 - `prop`: bounded, opt-in personal-use extraction from one declared PROP
-  category page, using card data only.
+  category page, plus uncached detail enrichment for explicitly labeled area
+  and pet facts on retained cards.
 - `vignolo`: sanitized, uncached extraction from Vignolo's public RSS feed.
 - `portales-uruguay`: bounded Playwright rendering of one public filtered
   search, using result cards only.

@@ -7,7 +7,7 @@ import test from "node:test";
 import YAML from "yaml";
 import { normalizeListing } from "../scripts/lib/normalize.mjs";
 import { writeInventory } from "../scripts/lib/inventory.mjs";
-import { discardTrackedListing, replayTrackerRecord } from "../scripts/lib/tracker.mjs";
+import { discardTrackedListing, removeTrackedListing, replayTrackerRecord } from "../scripts/lib/tracker.mjs";
 import { withTrackerLock } from "../scripts/lib/tracker-store.mjs";
 import { runTracker, runTrackerDiscard, runTrackerReport, runTrackerSync } from "../scripts/tracker.mjs";
 import { runTrackerCheck } from "../scripts/tracker-check.mjs";
@@ -112,6 +112,25 @@ test("composite discard rejects stale, missing, and blank-reason requests withou
 
   const pure = discardTrackedListing([started.record], fixture.listing.id, { now: "2026-08-20T13:00:00Z" });
   assert.equal(pure.events[0].payload.reason, null);
+});
+
+test("source absence marks an active listing removed and archived", async () => {
+  const fixture = await setup();
+  const started = await runTracker(options(fixture, "start"));
+  const result = removeTrackedListing([started.record], fixture.listing.id, { now: NOW });
+
+  assert.equal(result.changed, true);
+  assert.equal(result.record.state, "archived");
+  assert.equal(result.record.availability, "removed");
+  assert.deepEqual(result.events.map((event) => event.type), ["availability_changed", "state_changed"]);
+  assert.deepEqual(result.events[0].payload, { from: "unknown", to: "removed" });
+  assert.deepEqual(result.events[1].payload, { from: "watching", to: "archived" });
+  assert.deepEqual(replayTrackerRecord(result.record), {
+    state: "archived",
+    availability: "removed",
+    created_at: NOW,
+    updated_at: result.record.updated_at
+  });
 });
 
 test("composite discard refuses malformed canonical tracker data without rewriting it", async () => {

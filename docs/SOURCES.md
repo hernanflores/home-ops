@@ -6,6 +6,22 @@ Genuinely unspecified personal use requires an opt-in source-specific adapter,
 documented user acknowledgement, conservative limits, and no republication.
 Public accessibility and `robots.txt` are evidence, not permission by themselves.
 
+## Fact Evidence Matrix
+
+| Provider | Approved evidence | Enrichment scope |
+|---|---|---|
+| Local JSON/CSV | User-supplied fields and descriptions | Normalize explicit aliases; preserve uncertainty. |
+| RSS | Mapped fields, title, description, feed item | Reviewed mapped fields and bounded phrases only. |
+| Houzez | Typed WordPress metadata | Structured metadata only; prose excluded. |
+| InfoCasas | Sanitized detail response | Explicit typed area and pet facts only. |
+| PROP | Category cards and approved detail pages | Bounded labeled total/covered area and pet policy; detail HTML uncached. |
+| Vignolo | Sanitized RSS fields | Safe structured fields only. |
+| Casasweb | Whitelisted API fields | Documented typed fields only. |
+| BuscandoCasa | Selected labeled card lines | Deterministic labeled parsing only. |
+| Zenith | Selected card facts | Unambiguous card facts only. |
+| Montevideo Estate | Selected card facts | Unambiguous card facts only. |
+| Portales del Uruguay | Rendered cards in approved browser scope | Card facts only unless separately reviewed. |
+
 ## Source Classification
 
 | Classification | Treatment |
@@ -383,20 +399,26 @@ Consequences:
 - Only `/propiedades/{alquilar|comprar}/...` category pages are requested. The
   only permitted query parameter is `page`; `robots.txt` disallows tracking
   parameters and `/search_list`.
-- Listing detail pages are never fetched, because the cards already carry every
-  field HomeOps retains. A full scan costs one request per page.
+- Category cards are parsed first. Retained unique cards then receive at most one
+  serial detail request each for explicitly labeled area and pet facts. Detail
+  responses are processed in memory and never cached; a full scan costs one
+  request per category page plus up to one detail request per retained listing.
 - Each source scans at most 25 listings across at most 3 pages, waits at least
   five seconds between requests, uses no concurrency, and retries at most once.
 - Retained fields are external ID, canonical URL, title, price, currency,
   street address, neighborhood, department, bedrooms, bathrooms, and parking.
   Operation, property type, country, and city are marked `inferred` because
   they come from the requested category or configured defaults, not the card.
-- Publication date, description, expenses, and areas stay unknown; the card
-  does not carry them and they are never guessed.
+- Publication date, description, and expenses stay unknown. Total and covered
+  area, plus four-state pet policy, are retained only from unambiguous labeled
+  detail facts. Lot, terrace, balcony, amenity, unlabeled, contradictory, and
+  ranged values remain unknown.
 - Images, agent names, and agency phone/email are excluded. Page-level agency
-  contact markup is never read into a listing.
+  contact markup is never read into a listing. `_provider_payload` keeps only
+  normalized values and short source labels, never raw HTML or prose.
 - Do not use the provider commercially or republish its inventory or reports.
-- Stop on authentication, access denial, rate limiting, CAPTCHA, or any other
+- Category and detail requests explicitly disable caching. Stop on
+  authentication, access denial, rate limiting, CAPTCHA, or any other
   resistance. Never route around those controls.
 
 ### PROP Acceptance Evidence
@@ -404,6 +426,10 @@ Consequences:
 On 2026-08-20 two bounded live scans ran against an isolated temporary
 inventory, cache, and report directory, never the canonical inventory. Scope
 was one Montevideo apartment-rental category page limited to two listings.
+
+This evidence covers the pre-enrichment card-only implementation. The current
+implementation additionally requests up to one uncached detail page per
+retained listing; the current enriched acceptance is recorded below.
 
 - Each run made exactly one request with zero retries, completing in 612 ms and
   690 ms.
@@ -414,6 +440,22 @@ was one Montevideo apartment-rental category page limited to two listings.
   directory contained only rate-limit state.
 - The stored records contained no `tel:` link, agency email, or phone number.
 - Offline coverage grew to 44 tests, all passing without network access.
+
+On 2026-09-18, after adding detail-page enrichment, two further bounded live
+scans used isolated temporary inventory, cache, provider ledger, and report
+paths with the same two-listing scope.
+
+- Each run made three serial requests: one category page and two detail pages.
+  Both runs had zero retries, zero cache hits, and no browser navigations; run
+  durations were 12.234 seconds and 10.869 seconds.
+- The first run created two records. The second retained both stable IDs and
+  reported `0 new, 0 updated, 2 unchanged`.
+- The cache contained only one rate-limit state file. No category or detail HTML
+  was cached.
+- Artifact audit found no contact fields, email addresses, phone-shaped values,
+  or raw page content. One pet policy was reported as `not_allowed`; the other
+  remained `unknown`. No area value was promoted because neither sampled detail
+  page exposed an accepted labeled area fact.
 
 ### Casasweb
 

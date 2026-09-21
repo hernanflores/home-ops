@@ -230,6 +230,33 @@ test("integrated scan evaluates once and writes synchronized artifacts with one 
   assert.deepEqual(repeated.evaluations, result.evaluations);
 });
 
+test("integrated scan removes tracked listings absent from a fully successful source", async () => {
+  const fixture = await setup();
+  const first = await runScan({
+    config: fixture.configPath,
+    profile: fixture.profilePath,
+    tracker: fixture.trackerPath,
+    evaluateAndTrack: true,
+    now: "2026-09-01T10:11:12.000Z"
+  });
+  const removedListing = first.listings.find((listing) => listing.source.external_id === "a-100");
+  const payload = JSON.parse(await readFile(fixture.jsonPath, "utf8"));
+  payload.listings = payload.listings.filter((listing) => listing.id !== "a-100");
+  await writeFile(fixture.jsonPath, JSON.stringify(payload));
+
+  const second = await runScan({
+    config: fixture.configPath,
+    profile: fixture.profilePath,
+    tracker: fixture.trackerPath,
+    evaluateAndTrack: true,
+    now: "2026-09-02T10:11:12.000Z"
+  });
+  const record = second.trackerSync.records.find((candidate) => candidate.listing_id === removedListing.id);
+  assert.deepEqual(second.trackerSync.removed, [removedListing.id]);
+  assert.equal(record.state, "archived");
+  assert.equal(record.availability, "removed");
+});
+
 test("integrated preflight rejects unsafe paths before reading providers", async () => {
   const fixture = await setup();
   const config = YAML.parse(await readFile(fixture.configPath, "utf8"));

@@ -1,6 +1,6 @@
 # Provider Fact Enrichment Plan
 
-**Status:** Proposed
+**Status:** Completed
 
 ## Goal
 
@@ -189,3 +189,21 @@ the evidence and date in `docs/SOURCES.md`.
 - Provider failures remain isolated and all-source behavior remains unchanged.
 - Source documentation accurately reflects request scope, limits, retention,
   and acceptance evidence.
+
+## Live Acceptance Evidence
+
+On 2026-09-18 two bounded live scans ran against an isolated temporary
+configuration, inventory, cache, provider ledger, and report directory. Scope
+was one Montevideo apartment-rental category page limited to two listings.
+
+- Each run made three serial requests (one category page and two detail pages),
+  with zero retries, zero cache hits, and no browser navigation. Durations were
+  12.234 seconds and 10.869 seconds.
+- The first run created two records. The second reported `0 new, 0 updated,
+  2 unchanged`, preserving both stable IDs.
+- The cache contained only one rate-limit state file; no listing or detail HTML
+  was cached.
+- The records retained no contact fields, email addresses, phone-shaped values,
+  or raw page content. One pet policy was reported as `not_allowed`; the other
+  remained `unknown`. No area fact was promoted because the sampled detail
+  pages exposed no accepted labeled area value.

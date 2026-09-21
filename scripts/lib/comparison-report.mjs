@@ -34,6 +34,7 @@ export function renderComparisonReport(comparison) {
     row("Bedrooms", entries.map((entry) => value(entry.property.features.bedrooms, entry.provenance["property.features.bedrooms"]))),
     row("Bathrooms", entries.map((entry) => value(entry.property.features.bathrooms, entry.provenance["property.features.bathrooms"]))),
     row("Total area m²", entries.map((entry) => value(entry.property.features.area_total_m2, entry.provenance["property.features.area_total_m2"]))),
+    row("Covered area m²", entries.map((entry) => value(entry.property.features.area_covered_m2, entry.provenance["property.features.area_covered_m2"]))),
     row("Parking", entries.map((entry) => value(entry.property.features.parking_spaces, entry.provenance["property.features.parking_spaces"]))),
     row("Eligibility", entries.map((entry) => entry.evaluation.eligibility)),
     row("Score", entries.map((entry) => `${entry.evaluation.score_percentage}%`)),

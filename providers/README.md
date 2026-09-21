@@ -49,10 +49,10 @@ rate limiting, retries, secret redaction, and diagnostics remain consistent.
   free-form descriptions are omitted because descriptions can contain broker
   or adviser contact details.
 - `prop`: opt-in personal-use extraction of PROP category-page cards from one
-  declared `/propiedades/{alquilar|comprar}/...` URL. Detail pages are never
-  requested because the cards carry every field HomeOps keeps. The site
-  publishes no terms of use, so the adapter additionally requires
-  `compliance.terms_absent_acknowledged: true`.
+  declared `/propiedades/{alquilar|comprar}/...` URL, followed by at most one
+  uncached detail request per retained card for bounded labeled area and pet
+  facts. The site publishes no terms of use, so the adapter additionally
+  requires `compliance.terms_absent_acknowledged: true`.
 - `vignolo`: opt-in personal-use extraction from Vignolo's public RSS feed.
   Agent entries, author email, descriptions and raw feed caching are excluded.
 - `portales-uruguay`: opt-in personal-use Playwright rendering of one public,
