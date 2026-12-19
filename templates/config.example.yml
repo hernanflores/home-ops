@@ -6,6 +6,8 @@ cache_dir: data/cache/providers
 provider_runs: data/provider-runs.jsonl
 freshness:
   stale_after_days: 45
+  # Optional: hide older listings from tracker views. Nothing is deleted.
+  # report_max_age_days: 90
 sources:
   # Local imports remain supported through the shared provider runtime.
   # - id: portal-export

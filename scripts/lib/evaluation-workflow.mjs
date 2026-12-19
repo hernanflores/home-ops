@@ -1,3 +1,4 @@
+import { recordsWithinAge } from "./report-age.mjs";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,16 +116,17 @@ export function evaluationReportLinks(evaluations, reportPaths, reportDirectory)
 
 export async function writeTrackerArtifacts({
   now, trackerPath, inventoryPath, records, listings, evaluations, profile,
-  reportPath, viewPath = null, evaluationReports = new Map()
+  reportPath, viewPath = null, evaluationReports = new Map(), maxAgeDays = null
 }) {
+  const shown = recordsWithinAge(records, listings, now, maxAgeDays);
   const report = renderTrackerReport({
-    now, trackerPath, inventoryPath, records, listings, evaluations, evaluationReports
+    now, trackerPath, inventoryPath, records: shown, listings, evaluations, evaluationReports
   });
   await writeTrackerReport(reportPath, report);
   if (viewPath) {
     try {
       const view = buildTrackerView({
-        now, trackerPath, inventoryPath, records, listings, evaluations, evaluationReports, profile
+        now, trackerPath, inventoryPath, records: shown, listings, evaluations, evaluationReports, profile
       });
       await writeTrackerView(viewPath, renderTrackerView(view));
     } catch (error) {
@@ -132,5 +134,5 @@ export async function writeTrackerArtifacts({
       throw error;
     }
   }
-  return { now, reportPath, viewPath, records, evaluations };
+  return { now, reportPath, viewPath, records, evaluations, hiddenByAge: records.length - shown.length };
 }
