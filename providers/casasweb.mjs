@@ -101,7 +101,7 @@ function parking(record) {
 
 function parseRecord(record, source, now, queryUrl) {
   if (!plainObject(record)) throw new ProviderParseError("Casasweb response records must be objects");
-  if (typeof record.ref !== "string" || !/^CW(?:TKA)?\d+$/.test(record.ref)) {
+  if (typeof record.ref !== "string" || !/^(?:CW(?:TKA)?|TKA)\d+$/.test(record.ref)) {
     throw new ProviderParseError("Casasweb record ref must match a supported CW reference");
   }
 
@@ -181,13 +181,26 @@ function normalizedText(value) {
   return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
-export function parseCasaswebResponse(response, source, now, sourceUrl = source.url) {
+export function parseCasaswebResponse(response, source, now, sourceUrl = source.url, warnings = null) {
   const queryUrl = casaswebUrl(sourceUrl);
   if (!Array.isArray(response)) throw new ProviderParseError("Casasweb response must be an array");
   if (response.length > MAX_RESPONSE_ITEMS) {
     throw new ProviderParseError(`Casasweb response cannot contain more than ${MAX_RESPONSE_ITEMS} records`);
   }
-  const parsed = response.map((record) => parseRecord(record, source, now, queryUrl));
+  const parsed = [];
+  let firstFailure = null;
+  for (const [index, record] of response.entries()) {
+    try {
+      parsed.push(parseRecord(record, source, now, queryUrl));
+    } catch (error) {
+      // Without a warnings sink parsing stays strict. A taxonomy mismatch means
+      // the query was not honored, so it always fails the whole source.
+      if (!warnings || !(error instanceof ProviderParseError) || /taxonomy/.test(error.message)) throw error;
+      firstFailure ??= error;
+      warnings.push(`Skipped record ${index + 1}: ${error.message}`);
+    }
+  }
+  if (firstFailure && parsed.length === 0) throw firstFailure;
   const seen = new Set();
   return parsed.filter((listing) => {
     if (seen.has(listing.external_id)) return false;
@@ -223,6 +236,8 @@ export default {
 
     const url = casaswebUrl(source.url);
     const response = await context.fetchJson(url.href, { cache: false });
-    return { listings: parseCasaswebResponse(response, source, context.now, url.href).slice(0, maxListings) };
+    const warnings = [];
+    const listings = parseCasaswebResponse(response, source, context.now, url.href, warnings).slice(0, maxListings);
+    return { listings, warnings };
   }
 };

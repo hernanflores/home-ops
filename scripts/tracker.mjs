@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse as parseYaml } from "yaml";
 import {
   evaluateListings, evaluationReportLinks, loadEvaluationProfile, syncTrackerEvaluations,
   writeEvaluationSet, writeTrackerArtifacts
@@ -11,6 +13,7 @@ import {
   TrackerConflictError, TrackerNotFoundError
 } from "./lib/tracker.mjs";
 import { buildTrackerView } from "./lib/tracker-view.mjs";
+import { parseMaxAgeDays, recordsWithinAge } from "./lib/report-age.mjs";
 import { readTracker, trackerStoragePath, withTrackerLock, writeTracker } from "./lib/tracker-store.mjs";
 import { createListingValidator, createSchemaValidator } from "./lib/validate.mjs";
 import { assertOutputsNotNestedUnderInputs, assertSafeOutputPaths } from "./lib/path-safety.mjs";
@@ -161,6 +164,7 @@ export async function runTrackerReport(options = {}) {
   return writeTrackerArtifacts({
     now, trackerPath: current.trackerPath, inventoryPath: current.inventoryPath,
     records: current.records, listings: current.listings, evaluations, profile, reportPath, viewPath,
+    maxAgeDays: options.maxAgeDays,
     evaluationReports: evaluationReportLinks(evaluations, reportPaths, dirname(reportPath))
   });
 }
@@ -170,15 +174,16 @@ export async function buildLiveTrackerView(options = {}) {
   const current = await context(options);
   const { profilePath, profile } = await evaluationContext(options);
   const listingById = new Map(current.listings.map((listing) => [listing.id, listing]));
+  const records = recordsWithinAge(current.records, current.listings, now, options.maxAgeDays);
   const evaluations = await evaluateListings({
-    listings: current.records.map((record) => listingById.get(record.listing_id)),
+    listings: records.map((record) => listingById.get(record.listing_id)),
     profile, now, profilePath, inventoryPath: current.inventoryPath
   });
   return buildTrackerView({
     now,
     trackerPath: current.trackerPath,
     inventoryPath: current.inventoryPath,
-    records: current.records,
+    records,
     listings: current.listings,
     evaluations,
     profile
@@ -188,6 +193,19 @@ export async function buildLiveTrackerView(options = {}) {
 export async function runTrackerServe(options = {}) {
   const { startTrackerServer } = await import("./lib/tracker-server.mjs");
   return startTrackerServer(options);
+}
+
+// --max-age-days wins over freshness.report_max_age_days; a missing default config means no limit.
+export async function resolveMaxAgeDays(options) {
+  if (options.maxAgeDays !== undefined) return parseMaxAgeDays(options.maxAgeDays);
+  let source;
+  try {
+    source = await readFile(projectPath(options.config ?? "config/home-ops.yml"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT" && options.config === undefined) return null;
+    throw error;
+  }
+  return parseMaxAgeDays(parseYaml(source)?.freshness?.report_max_age_days);
 }
 
 const BOOLEAN_OPTIONS = new Set(["json", "html"]);
@@ -200,8 +218,8 @@ function parse(argv) {
   const commandOptions = {
     start: [], transition: ["to"], availability: ["to"], note: ["text"], question: ["text"],
     answer: ["question", "text"], visit: ["visitedAt", "notes"], decision: ["decision", "reason"],
-    report: ["profile", "output", "html", "htmlOutput"], sync: ["profile"],
-    serve: ["profile", "port"]
+    report: ["profile", "output", "html", "htmlOutput", "config", "maxAgeDays"], sync: ["profile"],
+    serve: ["profile", "port", "config", "maxAgeDays"]
   };
   if (!Object.hasOwn(commandOptions, command)) throw new Error(`Unknown tracker command: ${command}`);
   const allowed = new Set([...common, ...commandOptions[command]]);
@@ -229,6 +247,7 @@ Commands: start, transition, availability, note, question, answer, visit, decisi
 Common options: --tracker <path> --inventory <path> --now <ISO> --json
 Sync options: --profile <path>
 Report options: --profile <path> --output <path> --html --html-output <path>
+Report and serve age limit: --max-age-days <n> --config <path> (default: freshness.report_max_age_days)
 Serve options: --profile <path> --port <0-65535> (default: operating-system assigned)
 `;
 }
@@ -237,6 +256,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   Promise.resolve().then(async () => {
     const options = parse(process.argv.slice(2));
     if (options.help) return process.stdout.write(usage());
+    if (options.command === "report" || options.command === "serve") options.maxAgeDays = await resolveMaxAgeDays(options);
     if (options.command === "serve") {
       const running = await runTrackerServe(options);
       process.stdout.write(`Tracker server: ${running.url}\n`);
@@ -261,6 +281,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     if (options.command === "report") {
       process.stdout.write(`Tracker report: ${result.reportPath}\n`);
       if (result.viewPath) process.stdout.write(`Tracker view: ${result.viewPath}\n`);
+      if (result.hiddenByAge) process.stdout.write(`Hidden by age limit: ${result.hiddenByAge}\n`);
       return;
     }
     if (options.command === "sync") return process.stdout.write(`Tracker sync: ${result.added.length} added, ${result.candidates.length} non-discarded, ${result.records.length} tracked.\n`);

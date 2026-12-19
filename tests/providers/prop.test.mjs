@@ -31,35 +31,23 @@ function card(id, overrides = {}) {
     title = "Alquiler monoambiente Centro",
     price = "UYU 30.500",
     address = "Calle Falsa 1234",
-    location = "Cordón, Montevideo",
     bedrooms = "1",
     bathrooms = "1",
     garages = "0",
     href = `https://prop.com.uy/propiedades/${slug}-${id}`
   } = overrides;
-  const feature = (value, label) => `
-    <div class="col-4 text-center single-place-features">
-      <p class="py-1 font-secondary">${value}</p>
-      <p alt="${label}" data-bs-toggle="tooltip" title="${label}"><i class="fas"></i></p>
-    </div>`;
+  const feature = (value, label) =>
+    `<li><svg></svg><span>${value}</span><span class="visually-hidden"> ${label}</span></li>`;
   return `
-  <div class="property-grid-card col-12 mb-20">
-    <a href="${href}" target="_blank">
-      <div class="single-place-wrap">
-        <span class="single-place-title" title="${title}">${title}</span>
-        <div class="single-place-content row">
-          <div class="col-7">
-            <h3 class="mb-0 bold">${price}</h3>
-            ${address === null ? "" : `<p class="address">${address}</p>`}
-            <p class="font-secondary">${location}</p>
-          </div>
-          <div class="col-5 row">
-            ${feature(bedrooms, "Dormitorios")}${feature(bathrooms, "Baños")}${feature(garages, "Garajes")}
-          </div>
-        </div>
-      </div>
-    </a>
-  </div>`;
+  <li><a class="card cp" href="${href}" aria-label="${title}">
+    <div class="card__body single-place-wrap">
+      <div class="cp__price">${price} <small>/ mes</small></div>
+      <ul class="cp__specs"><li><span>42 m²</span></li>
+        ${feature(bedrooms, "dormitorio")}${feature(bathrooms, "baño")}${feature(garages, "garajes")}
+      </ul>
+      <div class="cp__place">Cordón${address === null ? "" : ` · ${address}`}</div>
+    </div>
+  </a></li>`;
 }
 
 function page(cards) {
@@ -86,7 +74,8 @@ test("PROP maps card fields and marks category-derived taxonomy as inferred", ()
   assert.equal(listing.price, 30500);
   assert.equal(listing.currency, "UYU");
   assert.equal(listing.neighborhood, "Cordón");
-  assert.equal(listing.admin_area, "Montevideo");
+  assert.equal(listing.admin_area, null);
+  assert.equal(listing.bathrooms, 1);
   assert.equal(listing.address, "Calle Falsa 1234");
   assert.equal(listing.bedrooms, 1);
   assert.equal(listing.parking_spaces, 0);
@@ -155,6 +144,12 @@ test("PROP detail parser retains normalized facts and no page prose", () => {
   });
   assert.doesNotMatch(JSON.stringify(parsePropDetail(detail())), /agent@example|99 123/);
   assert.equal(parsePropDetail("<div><span>Superficie cubierta</span><span>44 m²</span></div>").area_covered_m2, 44);
+});
+
+test("PROP reads interior and total areas from the listing fact list", () => {
+  const facts = parsePropDetail(`<dl><div><dt>Superficie<a>?</a></dt><dd>42 m² interiores<small>47 m² totales, con 4 m² de terraza</small></dd></div></dl>`);
+  assert.equal(facts.area_covered_m2, 42);
+  assert.equal(facts.area_total_m2, 47);
 });
 
 test("PROP keeps hidden prices and missing addresses unknown instead of guessing", () => {

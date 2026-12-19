@@ -112,9 +112,32 @@ function detailFactTexts(document) {
   return [...new Set(candidates.map(textOf).filter(Boolean))];
 }
 
+// Listing pages state areas as <dt>Superficie</dt><dd>N m² interiores<small>N m² totales, ...</small></dd>.
+function factListAreas(document) {
+  const facts = [];
+  for (const term of collect(document, (node) => node.tagName === "dt")) {
+    const heading = children(term).filter((node) => node.nodeName === "#text").map((node) => node.value).join("");
+    if (normalized(heading) !== "superficie") continue;
+    for (const value of collect(term.parentNode, (node) => node.tagName === "dd")) {
+      for (const node of children(value)) {
+        const match = normalized(textOf(node)).match(/^(\d+(?:[.,]\d+)*)\s*(?:m2|m²)\s*(interiores|totales)\b/);
+        const number = match ? parsePositiveNumber(match[1]) : null;
+        if (number === null) continue;
+        const total = match[2] === "totales";
+        facts.push({
+          area_total_m2: total ? number : null,
+          area_covered_m2: total ? null : number,
+          evidence: { source_label: `superficie ${match[2]}`, value_m2: number }
+        });
+      }
+    }
+  }
+  return facts;
+}
+
 export function parsePropDetail(html) {
   const document = parse(html);
-  const areaFacts = detailFactTexts(document).map(parsePropAreaFacts).filter((fact) => fact.evidence);
+  const areaFacts = [...factListAreas(document), ...detailFactTexts(document).map(parsePropAreaFacts).filter((fact) => fact.evidence)];
   const petFacts = detailFactTexts(document).map(parsePropPetPolicy).filter((fact) => fact.evidence);
   const areas = [...new Map(areaFacts.map((fact) => [JSON.stringify(fact.evidence), fact])).values()];
   const pets = [...new Map(petFacts.map((fact) => [JSON.stringify(fact.evidence), fact])).values()];
@@ -178,16 +201,20 @@ function categoryTaxonomy(url) {
   return { operation, propertyType: type ?? "unknown" };
 }
 
+function byClass(node, name) {
+  return collect(node, (item) => classes(item).includes(name))[0];
+}
+
 function cardFeatures(card) {
   const values = {};
-  for (const group of collect(card, (node) => classes(node).includes("single-place-features"))) {
-    const paragraphs = collect(group, (node) => node.tagName === "p");
-    const labelNode = paragraphs.find((node) => attribute(node, "alt") || attribute(node, "title"));
-    const label = normalized(attribute(labelNode, "alt") ?? attribute(labelNode, "title"));
-    const field = FEATURES[label];
+  for (const item of collect(byClass(card, "cp__specs"), (node) => node.tagName === "li")) {
+    const labelNode = byClass(item, "visually-hidden");
+    if (!labelNode) continue;
+    const label = normalized(textOf(labelNode));
+    const field = FEATURES[label] ?? FEATURES[`${label}s`] ?? (label === "bano" ? "bathrooms" : null);
     if (!field) continue;
-    const valueNode = paragraphs.find((node) => node !== labelNode && classes(node).includes("py-1"));
-    const number = Number(textOf(valueNode));
+    const valueNode = children(item).find((node) => node.tagName === "span" && node !== labelNode);
+    const number = Number(textOf(valueNode) ?? NaN);
     if (Number.isInteger(number) && number >= 0) values[field] = number;
   }
   return values;
@@ -197,27 +224,22 @@ export function parsePropCategory(html, source, now, categoryUrl) {
   const url = propUrl(categoryUrl, "category");
   const { operation, propertyType } = categoryTaxonomy(url);
   const document = parse(html);
-  const cards = collect(document, (node) => classes(node).includes("property-grid-card"));
+  const cards = collect(document, (node) => node.tagName === "a" && classes(node).includes("cp") && classes(node).includes("card"));
   if (cards.length === 0) throw new ProviderParseError("PROP response contains no property cards");
 
   const listings = [];
   for (const card of cards) {
-    const anchor = collect(card, (node) => node.tagName === "a" && attribute(node, "href"))[0];
-    if (!anchor) continue;
-    const listingUrl = propUrl(new URL(attribute(anchor, "href"), `https://${HOST}`).href, "listing");
+    const listingUrl = propUrl(new URL(attribute(card, "href") ?? "", `https://${HOST}`).href, "listing");
     const externalId = listingUrl.pathname.match(/-(p\d+)$/)[1].toUpperCase();
 
-    const titleNode = collect(card, (node) => classes(node).includes("single-place-title"))[0];
-    const title = textOf(titleNode) ?? attribute(titleNode, "title");
-    const priceNode = collect(card, (node) => node.tagName === "h3" && classes(node).includes("bold"))[0];
-    const { price, currency } = parsePropPrice(textOf(priceNode));
-    const addressNode = collect(card, (node) => classes(node).includes("address"))[0];
-    // Feature counters reuse font-secondary with an extra py-1 class.
-    const locationNode = collect(
-      card,
-      (node) => node.tagName === "p" && classes(node).join(" ") === "font-secondary"
-    )[0];
-    const locationParts = (textOf(locationNode) ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+    const title = attribute(card, "aria-label");
+    // The price node also holds a "/ mes" suffix element; read its own text only.
+    const priceText = children(byClass(card, "cp__price"))
+      .filter((node) => node.nodeName === "#text").map((node) => node.value).join("").trim() || null;
+    const { price, currency } = parsePropPrice(priceText);
+    // "Neighborhood · Address", or the neighborhood alone.
+    const locationText = textOf(byClass(card, "cp__place"));
+    const [neighborhood = null, address = null] = (locationText ?? "").split("·").map((part) => part.trim()).filter(Boolean);
     const features = cardFeatures(card);
     const defaultCity = source.defaults?.city ?? null;
 
@@ -232,10 +254,10 @@ export function parsePropCategory(html, source, now, categoryUrl) {
        // Free-form descriptions are never retained.
       description: null,
       country_code: source.defaults?.country_code ?? null,
-      admin_area: locationParts.at(-1) ?? null,
+      admin_area: source.defaults?.admin_area ?? null,
       city: defaultCity,
-      neighborhood: locationParts.length > 1 ? locationParts[0] : null,
-      address: textOf(addressNode),
+      neighborhood,
+      address,
       price,
       currency,
       bedrooms: features.bedrooms,
@@ -245,13 +267,12 @@ export function parsePropCategory(html, source, now, categoryUrl) {
         external_id: externalId,
         category_url: url.href,
         title,
-        price_text: textOf(priceNode),
+        price_text: priceText,
         price,
         currency,
-        address: textOf(addressNode),
-        location_text: textOf(locationNode),
-        admin_area: locationParts.at(-1) ?? null,
-        neighborhood: locationParts.length > 1 ? locationParts[0] : null,
+        address,
+        location_text: locationText,
+        neighborhood,
         bedrooms: features.bedrooms ?? null,
         bathrooms: features.bathrooms ?? null,
          parking_spaces: features.parking_spaces ?? null,
@@ -265,6 +286,7 @@ export function parsePropCategory(html, source, now, categoryUrl) {
         operation !== "unknown" ? "property.operation" : null,
         propertyType !== "unknown" ? "property.property_type" : null,
         source.defaults?.country_code ? "property.location.country_code" : null,
+        source.defaults?.admin_area ? "property.location.admin_area" : null,
         defaultCity ? "property.location.city" : null
       ].filter(Boolean),
       _home_ops_source: {

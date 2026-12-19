@@ -444,6 +444,7 @@ export async function runScan(options = {}) {
       now, trackerPath: trackerSync.trackerPath, inventoryPath, records: trackerSync.records,
       listings, evaluations, profile: pipeline.profile, reportPath: pipeline.trackerReportPath,
       viewPath: pipeline.trackerViewPath,
+      maxAgeDays: config.freshness?.report_max_age_days,
       evaluationReports: evaluationReportLinks(evaluations, reportPaths, dirname(pipeline.trackerReportPath))
     });
     completedArtifacts.push(pipeline.trackerReportPath, pipeline.trackerViewPath);

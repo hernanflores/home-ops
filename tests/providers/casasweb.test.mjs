@@ -142,6 +142,20 @@ test("Casasweb accepts documented syndicated CWTKA references", () => {
   assert.equal(listing.url, "https://casasweb.com/CWTKA8454315");
 });
 
+test("Casasweb accepts bare TKA references", () => {
+  const [listing] = parseCasaswebResponse([record("TKA7919965")], SOURCE, NOW);
+  assert.equal(listing.url, "https://casasweb.com/TKA7919965");
+});
+
+test("Casasweb skips and reports a bad record but fails when none or the taxonomy is wrong", async () => {
+  const run = (records) => casasweb.fetch(SOURCE, { now: NOW, fetchJson: async () => records });
+  const result = await run([record("123"), record("CW2")]);
+  assert.deepEqual(result.listings.map((item) => item.external_id), ["CW2"]);
+  assert.match(result.warnings[0], /record 1/);
+  await assert.rejects(run([record("123")]), /supported CW reference/);
+  await assert.rejects(run([record("CW1"), record("CW2", { tipo: "Casa" })]), /taxonomy/);
+});
+
 test("Casasweb rejects hosts, paths, fragments, unknown, duplicate, and malformed query values", async () => {
   const context = { now: NOW, fetchJson: async () => assert.fail("must not fetch") };
   const invalid = [

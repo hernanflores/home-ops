@@ -72,20 +72,24 @@ export function parseMontevideoEstateCategory(html, source, now, categoryUrl) {
     seen.add(id);
     const listingUrl = new URL(href, url.origin);
     if (listingUrl.hostname !== HOST || !/^\/es\/montevideo\/[^/]+-\d+$/.test(listingUrl.pathname) || listingUrl.search || listingUrl.hash) continue;
-    const tags = collect(card, (node) => classes(node).includes("property-meta"))[0];
-    const tagTexts = collect(tags, (node) => node.tagName === "a").map(textOf).filter(Boolean);
     const priceNode = collect(card, (node) => classes(node).includes("list-price"))[0];
-    const priceText = collect(priceNode, (node) => node.tagName === "span" && !classes(node).includes("localprice")).map(textOf)[0];
+    const priceText = collect(priceNode, (node) => node.tagName === "span" && !classes(node).includes("list-market")).map(textOf)[0];
     const { price, currency } = parsePrice(priceText);
-    const meta = collect(card, (node) => classes(node).includes("list-meta2"))[0];
+    const kind = collect(card, (node) => classes(node).includes("list-kind"))[0];
+    const place = textOf(collect(card, (node) => classes(node).includes("list-place"))[0]);
+    // "Neighborhood, Montevideo"; a lone city name carries no neighborhood.
+    const placeParts = (place ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+    const neighborhood = placeParts.length > 1 ? placeParts[0] : null;
+    const thumbnail = collect(card, (node) => classes(node).includes("list-thumb-img"))[0];
+    const title = attribute(thumbnail, "aria-label") ?? textOf(kind);
     const featureValues = {};
-    for (const anchor of collect(meta, (node) => node.tagName === "a")) {
-      const icon = collect(anchor, (node) => node.tagName === "span")[0];
-      const iconClasses = classes(icon).join(" ");
+    const facts = collect(card, (node) => classes(node).includes("list-facts"))[0];
+    for (const fact of collect(facts, (node) => node.tagName === "span" && attribute(node, "aria-label"))) {
+      const iconClasses = classes(collect(fact, (node) => node.tagName === "i")[0]).join(" ");
       const field = iconClasses.includes("bed") ? "bedrooms"
         : iconClasses.includes("shower") ? "bathrooms"
           : iconClasses.includes("expand") ? "area_total_m2" : null;
-      if (field) featureValues[field] = numberFrom(textOf(anchor));
+      if (field) featureValues[field] = numberFrom(attribute(fact, "aria-label"));
     }
     listings.push({
       external_id: id,
@@ -93,12 +97,12 @@ export function parseMontevideoEstateCategory(html, source, now, categoryUrl) {
       published_at: null,
       operation,
       property_type: propertyType,
-      title: textOf(titleNode),
+      title,
       description: null,
       country_code: source.defaults?.country_code ?? "UY",
       admin_area: "Montevideo",
       city: "Montevideo",
-      neighborhood: tagTexts[2] ?? null,
+      neighborhood,
       address: null,
       price,
       currency,
@@ -106,7 +110,7 @@ export function parseMontevideoEstateCategory(html, source, now, categoryUrl) {
       bathrooms: featureValues.bathrooms,
       area_total_m2: featureValues.area_total_m2,
       parking_spaces: null,
-      _provider_payload: { external_id: id, category_url: url.href, title: textOf(titleNode), operation, property_type: propertyType, neighborhood: tagTexts[2] ?? null, price, currency, ...featureValues },
+      _provider_payload: { external_id: id, category_url: url.href, title, operation, property_type: propertyType, neighborhood, price, currency, ...featureValues },
       _home_ops_inferred_fields: ["property.operation", "property.property_type", "property.location.country_code", "property.location.admin_area", "property.location.city"],
       _home_ops_source: { provider: source.provider ?? "montevideo-estate", retrieved_at: now }
     });

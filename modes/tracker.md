@@ -60,6 +60,13 @@ normal agent-assisted use.
    `npm run compare -- --shortlist`. Consume the deterministic comparison; do
    not invent rankings or currency conversions.
 
+## Age Limit
+
+`freshness.report_max_age_days` in `config/home-ops.yml`, or `--max-age-days`,
+hides older listings from the tracker report, HTML view and live view. Age is
+counted from publication, or from when a scan last saw an undated listing.
+Canonical files are unchanged.
+
 ## Lifecycle
 
 The forward lifecycle is `watching`, `shortlisted`, `contacted`, `visited`,
