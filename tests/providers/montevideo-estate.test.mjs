@@ -23,11 +23,14 @@ const SOURCE = {
 };
 
 function card(id, price = "$ 34,000", href = `/es/montevideo/apartamento-pocitos-${id}`) {
-  return `<div class="listing-style7"><div class="list-content">
-    <div class="property-meta"><a>Alquiler</a><a>Apartamento</a><a>Pocitos</a></div>
-    <h5 class="list-title"><a href="${href}">Apartamento ${id}</a></h5>
-    <div class="list-price"><span>${price}</span><span class="localprice">$ ~847</span></div>
-    <div class="list-meta2"><a><span class="flaticon-bed"></span>2</a><a><span class="flaticon-shower"></span>1</a><a><span class="flaticon-expand"></span>60m<sup>2</sup></a></div>
+  return `<div class="listing-style7">
+    <div class="list-thumb-img" role="img" aria-label="Apartamento en alquiler en Pocitos"></div>
+    <div class="list-content">
+    <div class="list-price"><span>${price}</span><span class="list-market"><i></i></span></div>
+    <h5 class="list-title"><a href="${href}">
+      <span class="list-facts"><span aria-label="2 dormitorios"><i class="flaticon-bed"></i><b>2</b></span><span aria-label="1 baño"><i class="flaticon-shower"></i><b>1</b></span><span aria-label="60 m²"><i class="flaticon-expand"></i><b>60</b> m²</span></span>
+      <span class="list-kind">Apartamento<span class="list-op"> en alquiler</span></span></a></h5>
+    <p class="list-place">Pocitos, Montevideo</p>
   </div></div>`;
 }
 function page(cards) { return `<html><body>${cards.join("")}<a href="mailto:contact@example.com">Contacto</a></body></html>`; }
@@ -38,6 +41,7 @@ test("maps rental card facts and omits contact-bearing fields", () => {
   assert.equal(listing.operation, "rent");
   assert.equal(listing.property_type, "apartment");
   assert.equal(listing.neighborhood, "Pocitos");
+  assert.equal(listing.title, "Apartamento en alquiler en Pocitos");
   assert.equal(listing.price, 34000);
   assert.equal(listing.currency, "UYU");
   assert.equal(listing.bedrooms, 2);
